@@ -3,7 +3,6 @@
 // No side effects and no storage — just request in, response out.
 import type { LoginRequest } from "../types/loginRequest";
 import type { LoginResponse } from "../types/loginResponse";
-import type { SetPasswordRequest } from "../types/setPasswordRequest";
 import type { UserDto } from "../types/userDto";
 import { getStoredToken } from "./tokenStorage";
 
@@ -46,20 +45,4 @@ export async function getCurrentUserId(): Promise<string | null> {
   if (!token) return null;
   const user = await getCurrentUser(token);
   return user?.id ?? null;
-}
-
-export async function setPassword(request: SetPasswordRequest): Promise<void> {
-  const response = await fetch("/api/auth/set-password", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(request),
-  });
-
-  if (!response.ok) {
-    const errorBody = await response.json().catch(() => null);
-    const errorMessage =
-      (errorBody && typeof errorBody.error === "string" && errorBody.error) ||
-      "Kunne ikke oprette adgangskode. Prøv venligst igen.";
-    throw new Error(errorMessage);
-  }
 }
