@@ -7,7 +7,6 @@ using Backend.Data;
 using Backend.Exceptions;
 using Backend.Models.Entities;
 using Backend.Models.Enums;
-using Backend.Models.Requests;
 using Backend.Services;
 
 namespace Backend.Tests;
@@ -15,16 +14,13 @@ namespace Backend.Tests;
 [Collection("SignatureService")]
 public class SignatureServiceTests
 {
-    // Each test gets its own seeded database and notification service.
     private readonly AppDbContext _appDbContext;
-    private readonly FakeNotificationService _notificationService;
     private readonly SignatureService _service;
 
     public SignatureServiceTests()
     {
         _appDbContext = TestDatabase.CreateSeededContext();
-        _notificationService = new FakeNotificationService();
-        _service = new SignatureService(_appDbContext, _notificationService);
+        _service = new SignatureService(_appDbContext);
     }
 
     [Fact]
@@ -150,38 +146,12 @@ public class SignatureServiceTests
         Assert.All(required, x =>
             Assert.Equal(RequiresSignatureStatus.PendingSignature, x.RequiresSignatureStatus));
     }
-
-    [Fact]
-    public void CreateRequiredSignaturesCreatesNotificationsForEachSigner()
-    {
-        var notificationService = new FakeNotificationService();
-        var dbContext = TestDatabase.CreateSeededContext();
-        var service = new SignatureService(dbContext, notificationService);
-        var restrictionId = Guid.NewGuid();
-
-        var requiredSignatures = service.CreateRequiredSignatures(restrictionId);
-
-        Assert.Equal(requiredSignatures.Count, notificationService.Notifications.Count);
-
-        foreach (var requiredSignature in requiredSignatures)
-        {
-            Assert.Contains(notificationService.Notifications, notification =>
-                notification.RecipientUserId == requiredSignature.SigneeId &&
-                notification.Type == NotificationType.SignatureRequired &&
-                notification.RequiresAction &&
-                notification.OperationalRestrictionId == restrictionId
-            );
-        }
-    }
 }
 
 public class FakeNotificationService : INotificationService
 {
-    public List<CreateNotificationRequest> Notifications { get; } = [];
-
-    public Guid AddNotification(CreateNotificationRequest request)
+    public Guid AddNotification(Backend.Models.Requests.CreateNotificationRequest request)
     {
-        Notifications.Add(request);
         return Guid.NewGuid();
     }
 
@@ -192,9 +162,26 @@ public class FakeNotificationService : INotificationService
         return Task.CompletedTask;
     }
 
+    public Task NotifyRestrictionTransitionAsync(
+        OperationalRestriction newVersion,
+        Guid actorId)
+    {
+        return Task.CompletedTask;
+    }
+
     public Task<List<Notification>> GetNotificationsForUserAsync(
         Guid recipientUserId)
     {
         return Task.FromResult(new List<Notification>());
+    }
+
+    public Task<bool> MarkAsReadAsync(Guid notificationId, Guid recipientUserId)
+    {
+        return Task.FromResult(false);
+    }
+
+    public Task UpdateAllNotificationsAsync()
+    {
+        return Task.CompletedTask;
     }
 }

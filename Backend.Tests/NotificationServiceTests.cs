@@ -1,3 +1,4 @@
+
 using Backend.Data;
 using Backend.Models.Entities;
 using Backend.Models.Enums;
@@ -27,6 +28,13 @@ public class NotificationServiceTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    private NotificationService CreateService()
+    {
+        var signatureService = new SignatureService(_db);
+
+        return new NotificationService(_db, signatureService);
+    }
+
     [Fact]
     public async Task GetNotificationsForUserAsyncReturnsOnlyTheRecipientsNotifications()
     {
@@ -35,7 +43,7 @@ public class NotificationServiceTests : IDisposable
         SeedNotification(Guid.NewGuid(), other, DateTime.UtcNow);
         var expected = SeedNotification(Guid.NewGuid(), user, DateTime.UtcNow);
 
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
         var result = await service.GetNotificationsForUserAsync(user);
 
@@ -51,7 +59,7 @@ public class NotificationServiceTests : IDisposable
         var oldest = SeedNotification(Guid.NewGuid(), user, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var newest = SeedNotification(Guid.NewGuid(), user, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
 
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
         var result = await service.GetNotificationsForUserAsync(user);
 
@@ -63,7 +71,7 @@ public class NotificationServiceTests : IDisposable
     [Fact]
     public async Task GetNotificationsForUserAsyncReturnsEmptyListForUnknownUser()
     {
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
         var result = await service.GetNotificationsForUserAsync(Guid.NewGuid());
 
@@ -75,7 +83,7 @@ public class NotificationServiceTests : IDisposable
     {
         var recipient = Guid.NewGuid();
         var restrictionId = Guid.NewGuid();
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
         var notificationId = service.AddNotification(
             new CreateNotificationRequest(recipient, NotificationType.SignatureRequired, true, restrictionId));
@@ -93,7 +101,7 @@ public class NotificationServiceTests : IDisposable
     {
         var recipient = Guid.NewGuid();
         var restrictionId = Guid.NewGuid();
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
         var notificationId = service.AddNotification(
             new CreateNotificationRequest(recipient, NotificationType.SignatureRequired, true, restrictionId));
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -109,7 +117,7 @@ public class NotificationServiceTests : IDisposable
     [Fact]
     public async Task NotificationAuditEntriesCannotBeDeleted()
     {
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
         service.AddNotification(
             new CreateNotificationRequest(Guid.NewGuid(), NotificationType.SignatureRequired, true, Guid.NewGuid()));
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
@@ -124,7 +132,7 @@ public class NotificationServiceTests : IDisposable
     {
         var userId = Guid.NewGuid();
         var notificationId = SeedNotification(Guid.NewGuid(), userId, DateTime.UtcNow);
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
         await service.MarkAsReadAsync(notificationId, userId);
         await service.MarkAsReadAsync(notificationId, userId);
@@ -138,65 +146,56 @@ public class NotificationServiceTests : IDisposable
     [Fact]
     public async Task MarkAsReadAsyncUpdatesReadAt()
     {
-        // Arrange: Create a test notification
         var userId = Guid.NewGuid();
         var notificationId = SeedNotification(
             Guid.NewGuid(),
             userId,
-            DateTime.UtcNow
-        );
+            DateTime.UtcNow);
 
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
-        // Act: Mark the notification as read
         var result = await service.MarkAsReadAsync(notificationId, userId);
 
-        // Assert: Verify the notification was marked as read
         var notification = await _db.Notifications
-         .FirstAsync(x => x.Id == notificationId, TestContext.Current.CancellationToken);
+            .FirstAsync(x => x.Id == notificationId, TestContext.Current.CancellationToken);
 
         Assert.True(result);
         Assert.NotNull(notification.ReadAt);
     }
+
     [Fact]
     public async Task MarkAsReadAsyncCannotMarkAnotherUsersNotification()
     {
-        // Arrange
         var ownerId = Guid.NewGuid();
         var otherUserId = Guid.NewGuid();
 
         var notificationId = SeedNotification(
             Guid.NewGuid(),
             ownerId,
-            DateTime.UtcNow
-        );
+            DateTime.UtcNow);
 
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
-        // Act
         var result = await service.MarkAsReadAsync(notificationId, otherUserId);
 
-        // Assert
         var notification = await _db.Notifications
             .FirstAsync(x => x.Id == notificationId, TestContext.Current.CancellationToken);
 
         Assert.False(result);
         Assert.Null(notification.ReadAt);
     }
+
     [Fact]
     public async Task MarkAsReadAsyncDoesNotChangeExistingReadAt()
     {
-        // Arrange
         var userId = Guid.NewGuid();
         var notificationId = SeedNotification(
             Guid.NewGuid(),
             userId,
-            DateTime.UtcNow
-        );
+            DateTime.UtcNow);
 
         var originalReadAt = new DateTime(
-            2026, 11, 1, 12, 0, 0, DateTimeKind.Utc
-        );
+            2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
 
         var notification = await _db.Notifications
             .FirstAsync(x => x.Id == notificationId, TestContext.Current.CancellationToken);
@@ -204,12 +203,10 @@ public class NotificationServiceTests : IDisposable
         notification.ReadAt = originalReadAt;
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var service = new NotificationService(_db, new SignatureService(_db));
+        var service = CreateService();
 
-        // Act
         var result = await service.MarkAsReadAsync(notificationId, userId);
 
-        // Assert
         Assert.True(result);
         Assert.Equal(originalReadAt, notification.ReadAt);
     }

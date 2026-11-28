@@ -1,3 +1,4 @@
+
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
@@ -43,7 +44,7 @@ public class RestrictionControllerTests
             new OperationalRestrictionRepository(appDbContext),
             new RestrictionTransitionEventRepository(appDbContext),
             new UnitOfWork(appDbContext),
-            new SignatureService(appDbContext, null!));
+            new SignatureService(appDbContext));
     }
 
     [Fact]

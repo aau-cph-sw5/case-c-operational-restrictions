@@ -1,3 +1,4 @@
+
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 
@@ -20,12 +21,6 @@ public class StubNotificationService : INotificationService
 
     public Guid? ReceivedRecipientUserId { get; private set; }
 
-    public Guid AddNotification(CreateNotificationRequest request) => throw new NotSupportedException();
-
-    public Task ResolveActionRequiredAsync(Guid operationalRestrictionId, Guid recipientUserId) =>
-        throw new NotSupportedException();
-
-    public Task<List<Notification>> GetNotificationsForUserAsync(Guid recipientUserId)
     public Guid? ReceivedNotificationId { get; private set; }
 
     public bool MarkAsReadResult { get; set; } = true;
@@ -89,7 +84,8 @@ public class NotificationsControllerTests
     {
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
-        var createdAt = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        var createdAt = new DateTime(
+            2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
 
         var service = new StubNotificationService
         {
@@ -115,6 +111,7 @@ public class NotificationsControllerTests
         var ok = Assert.IsType<OkObjectResult>(result.Result);
         var dtos = Assert.IsType<List<NotificationDto>>(ok.Value);
         var dto = Assert.Single(dtos);
+
         Assert.Equal(notificationId, dto.Id);
         Assert.Equal("Test", dto.Title);
         Assert.Equal(createdAt, dto.CreatedAt);
@@ -150,7 +147,6 @@ public class NotificationsControllerTests
     [Fact]
     public async Task MarkAsReadReturnsNoContentWhenSuccessful()
     {
-        // Arrange
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
 
@@ -161,10 +157,8 @@ public class NotificationsControllerTests
 
         var controller = CreateController(service, userId);
 
-        // Act
         var result = await controller.MarkAsRead(notificationId);
 
-        // Assert
         Assert.IsType<NoContentResult>(result);
         Assert.Equal(notificationId, service.ReceivedNotificationId);
         Assert.Equal(userId, service.ReceivedRecipientUserId);
@@ -173,7 +167,6 @@ public class NotificationsControllerTests
     [Fact]
     public async Task MarkAsReadReturnsNotFoundWhenNotificationDoesNotExist()
     {
-        // Arrange
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
 
@@ -184,10 +177,8 @@ public class NotificationsControllerTests
 
         var controller = CreateController(service, userId);
 
-        // Act
         var result = await controller.MarkAsRead(notificationId);
 
-        // Assert
         Assert.IsType<NotFoundResult>(result);
         Assert.Equal(notificationId, service.ReceivedNotificationId);
         Assert.Equal(userId, service.ReceivedRecipientUserId);

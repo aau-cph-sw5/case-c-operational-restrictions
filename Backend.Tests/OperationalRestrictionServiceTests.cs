@@ -1,3 +1,4 @@
+
 using Backend.Data;
 using Backend.Exceptions;
 using Backend.Lifecycle;
@@ -37,7 +38,7 @@ public class OperationalRestrictionCreationTests
             new OperationalRestrictionRepository(_appDbContext),
             new RestrictionTransitionEventRepository(_appDbContext),
             new UnitOfWork(_appDbContext),
-            new SignatureService(_appDbContext, null!));
+            new SignatureService(_appDbContext));
     }
 
     [Fact]
@@ -56,7 +57,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             Reference: "REF-99",
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: DateTime.UtcNow.AddDays(2),
@@ -68,13 +69,13 @@ public class OperationalRestrictionCreationTests
         var created = await _service.CreateRestrictionAsync(request);
 
         var stored = await _appDbContext.OperationalRestrictions.AsNoTracking().SingleAsync(x => x.RestrictionId == created.Id, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal("Sporafspærring M3", stored.Title);
+        Assert.Equal("SporafspÃ¦rring M3", stored.Title);
         Assert.Equal("REF-99", stored.Reference);
         Assert.Equal("Situation details", stored.SituationDescription);
         Assert.Equal("Restriction details", stored.RestrictionDescription);
         Assert.Equal("Cancellation details", stored.CancellationDescription);
 
-        Assert.Equal("Sporafspærring M3", created.Title);
+        Assert.Equal("SporafspÃ¦rring M3", created.Title);
         Assert.Equal("REF-99", created.Reference);
         Assert.Equal("Situation details", created.SituationDescription);
         Assert.Equal("Restriction details", created.RestrictionDescription);
@@ -86,7 +87,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: null,
             SituationDescription: "Situation details",
@@ -106,7 +107,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             StartDate: DateTime.UtcNow.AddDays(2),
             EndDate: DateTime.UtcNow.AddDays(1),
             SituationDescription: "Situation details",
@@ -123,7 +124,7 @@ public class OperationalRestrictionCreationTests
         var date = DateTime.UtcNow.AddDays(1);
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             StartDate: date,
             EndDate: date,
             SituationDescription: "Situation details",
@@ -139,7 +140,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             StartDate: null,
             SituationDescription: "Situation details",
             RestrictionDescription: "Restriction details",
@@ -182,7 +183,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             StartDate: DateTime.UtcNow.AddDays(1),
             SituationDescription: situation,
             RestrictionDescription: restriction,
@@ -197,7 +198,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "Sporafspærring M3",
+            Title: "SporafspÃ¦rring M3",
             Reference: null,
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: DateTime.UtcNow.AddDays(2),
