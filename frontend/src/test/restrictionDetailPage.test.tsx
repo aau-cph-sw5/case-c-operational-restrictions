@@ -8,6 +8,10 @@ import type { RestrictionDto } from "../types/restrictionDto";
 
 const mocks = vi.hoisted(() => ({
   getRestrictionById: vi.fn(),
+  getCancellationAwareness: vi.fn(),
+  confirmCancellationAwareness: vi.fn(),
+  markCancellationAwarenessUnobtainable: vi.fn(),
+  signCancellation: vi.fn(),
   getSignatureStatuses: vi.fn(),
   signRestriction: vi.fn(),
   signForImplementation: vi.fn(),
@@ -18,6 +22,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../services/restrictionApi", () => ({
   getRestrictionById: mocks.getRestrictionById,
+  getCancellationAwareness: mocks.getCancellationAwareness,
+  confirmCancellationAwareness: mocks.confirmCancellationAwareness,
+  markCancellationAwarenessUnobtainable:
+    mocks.markCancellationAwarenessUnobtainable,
   getSignatureStatuses: mocks.getSignatureStatuses,
   signRestriction: mocks.signRestriction,
   signForImplementation: mocks.signForImplementation,
@@ -25,7 +33,7 @@ vi.mock("../services/restrictionApi", () => ({
   approveRestriction: mocks.approveRestriction,
   startCancellation: vi.fn(),
   approveCancellation: vi.fn(),
-  signCancellation: vi.fn(),
+  signCancellation: mocks.signCancellation,
 }));
 
 vi.mock("../services/authService", () => ({
@@ -87,6 +95,7 @@ describe("RestrictionDetailPage", () => {
     vi.resetAllMocks();
     mocks.getCurrentUser.mockResolvedValue(originator);
     mocks.getRestrictionById.mockResolvedValue(draft);
+    mocks.getCancellationAwareness.mockResolvedValue([]);
     mocks.getSignatureStatuses.mockResolvedValue([]);
   });
 
@@ -96,6 +105,64 @@ describe("RestrictionDetailPage", () => {
 
     expect(mocks.getRestrictionById).toHaveBeenCalledTimes(1);
     expect(mocks.getRestrictionById).toHaveBeenCalledWith("restriction-1");
+  });
+
+  it("keeps final cancellation blocked until awareness status is refreshed", async () => {
+    const supervisor = {
+      id: "supervisor-1",
+      name: "Rita Supervisor",
+      email: "rita@example.test",
+      roles: ["ControlroomSupervisor"],
+    };
+    const cancellationApproved: RestrictionDto = {
+      ...draft,
+      status: "CancellationApproved",
+    };
+    const pending = [
+      {
+        signerId: "supervisor-1",
+        signerName: "Rita Supervisor",
+        status: "Pending" as const,
+        reason: null,
+        recordedByUserId: null,
+        recordedByName: null,
+        recordedAt: null,
+      },
+    ];
+    const confirmed = [
+      {
+        ...pending[0],
+        status: "Confirmed" as const,
+        recordedByUserId: "supervisor-1",
+        recordedByName: "Rita Supervisor",
+        recordedAt: "2026-11-29T14:00:00Z",
+      },
+    ];
+
+    mocks.getCurrentUser.mockResolvedValue(supervisor);
+    mocks.getRestrictionById.mockResolvedValue(cancellationApproved);
+    mocks.getCancellationAwareness
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValue(confirmed);
+    mocks.confirmCancellationAwareness.mockResolvedValue(confirmed);
+
+    renderPage();
+
+    expect(await screen.findByText("Afventer bekræftelse")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /tag ud af kraft/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Bekræft kendskab til annulleringen",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /tag ud af kraft/i }),
+    ).toBeInTheDocument();
+    expect(mocks.getCancellationAwareness).toHaveBeenCalledTimes(2);
   });
 
   it("renders id, state badge, dates in local and UTC, and description", async () => {

@@ -9,6 +9,7 @@ public interface ISignatureService
     Signature SignDutyOperationsManager(Guid operationalRestrictionId, Guid signerUserId);
     Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId);
     Signature SignCancellation(Guid operationalRestrictionId, Guid signerUserId, string? requiredRole);
+    bool HasRole(Guid userId, string roleName);
     List<Guid> GetAtWorkAndOffWorkUserIds();
     void DiscardUnpersistedSignature(Signature signature);
 }
