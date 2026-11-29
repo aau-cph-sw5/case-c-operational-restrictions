@@ -38,7 +38,7 @@ public class UserRepository : IUserRepository
     public async Task AddWithRoleAsync(User user, string roleName)
     {
         await _context.Users.AddAsync(user);
-        var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name == roleName);
+        var role = await _context.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Name == roleName);
         if (role == null)
         {
             throw new InvalidOperationException($"Role '{roleName}' does not exist.");

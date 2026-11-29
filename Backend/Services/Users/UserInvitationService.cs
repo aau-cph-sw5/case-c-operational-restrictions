@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.IdentityModel.Tokens.Jwt;
 
 using Backend.Configuration;
 using Backend.Data;
+using Backend.Exceptions;
 using Backend.Models.DTOs;
 using Backend.Models.Entities;
 using Backend.Services.Auth;
@@ -10,37 +12,52 @@ using Backend.Services.Email;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
+using Nelibur.ObjectMapper;
+
+using Npgsql;
+
 namespace Backend.Services.Users;
 
 public class UserInvitationService : IUserInvitationService
 {
+    private static readonly Action<ILogger, string, Exception?> LogCreateInvitedUserFailed =
+        LoggerMessage.Define<string>(LogLevel.Error, new EventId(1, nameof(LogCreateInvitedUserFailed)),
+            "Failed to create invited user {Email}");
+
+    private static readonly Action<ILogger, Guid, Exception?> LogSetPasswordFailed =
+        LoggerMessage.Define<Guid>(LogLevel.Error, new EventId(2, nameof(LogSetPasswordFailed)),
+            "Failed to set password for invited user {UserId}");
+
     private readonly IUserRepository _userRepository;
     private readonly JwtService _jwtService;
     private readonly PasswordHasher _passwordHasher;
     private readonly IEmailService _emailService;
     private readonly InviteOptions _inviteOptions;
+    private readonly ILogger<UserInvitationService> _logger;
 
     public UserInvitationService(
         IUserRepository userRepository,
         JwtService jwtService,
         PasswordHasher passwordHasher,
         IEmailService emailService,
-        IOptions<InviteOptions> inviteOptions)
+        IOptions<InviteOptions> inviteOptions,
+        ILogger<UserInvitationService> logger)
     {
         _userRepository = userRepository;
         _jwtService = jwtService;
         _passwordHasher = passwordHasher;
         _emailService = emailService;
         _inviteOptions = inviteOptions.Value;
+        _logger = logger;
     }
 
-    public async Task<UserDto?> InviteAsync(InviteUserDto request, CancellationToken cancellationToken = default)
+    public async Task<UserDto> InviteAsync(InviteUserDto request, CancellationToken cancellationToken = default)
     {
         var email = request.Email.Trim().ToLowerInvariant();
 
         if (await _userRepository.EmailExistsAsync(email))
         {
-            return null;
+            throw new UserAlreadyExistsException(email);
         }
 
         var roleName = request.Role.ToString();
@@ -56,9 +73,16 @@ public class UserInvitationService : IUserInvitationService
         {
             await _userRepository.AddWithRoleAsync(user, roleName);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            return null;
+            // Another request created a user with the same email between the check above and the insert.
+            throw new UserAlreadyExistsException(email, exception);
+        }
+        catch (DbUpdateException exception)
+        {
+            LogCreateInvitedUserFailed(_logger, email, exception);
+            throw;
         }
 
         var inviteToken = _jwtService.MintInviteToken(user, TimeSpan.FromHours(_inviteOptions.TokenLifetimeHours));
@@ -75,26 +99,15 @@ public class UserInvitationService : IUserInvitationService
             throw;
         }
 
-        return new UserDto
-        {
-            Id = user.Id,
-            Name = user.Name,
-            Email = user.Email,
-            Roles = [roleName]
-        };
+        var userDto = TinyMapper.Map<UserDto>(user);
+        userDto.Roles = [roleName];
+        return userDto;
     }
 
     public async Task<UserDto?> VerifyAsync(string token)
     {
         var user = await GetPendingUserFromTokenAsync(token);
-        return user is null
-            ? null
-            : new UserDto
-            {
-                Id = user.Id,
-                Name = user.Name,
-                Email = user.Email
-            };
+        return user is null ? null : TinyMapper.Map<UserDto>(user);
     }
 
     public async Task<bool> AcceptAsync(AcceptInviteDto request)
@@ -105,8 +118,16 @@ public class UserInvitationService : IUserInvitationService
             return false;
         }
 
-        var passwordHash = _passwordHasher.Hash(request.Password);
-        return await _userRepository.SetPasswordIfUnsetAsync(user.Id, passwordHash);
+        try
+        {
+            var passwordHash = _passwordHasher.Hash(request.Password);
+            return await _userRepository.SetPasswordIfUnsetAsync(user.Id, passwordHash);
+        }
+        catch (DbException exception)
+        {
+            LogSetPasswordFailed(_logger, user.Id, exception);
+            throw;
+        }
     }
 
     private async Task<User?> GetPendingUserFromTokenAsync(string token)
@@ -125,11 +146,15 @@ public class UserInvitationService : IUserInvitationService
         }
 
         var user = await _userRepository.GetByIdAsync(userId);
-        if (user is null || user.Email != email || !string.IsNullOrEmpty(user.PasswordHash))
-        {
-            return null;
-        }
+        return IsPendingInvitedUser(user, email) ? user : null;
+    }
 
-        return user;
+    // A user is still a pending invite when they exist, the token was issued for their
+    // current email, and they have not set a password yet (the invite is single-use).
+    private static bool IsPendingInvitedUser(User? user, string? tokenEmail)
+    {
+        return user is not null
+               && user.Email == tokenEmail
+               && string.IsNullOrEmpty(user.PasswordHash);
     }
 }

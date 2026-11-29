@@ -1,3 +1,5 @@
+using Backend.Authorization;
+using Backend.Exceptions;
 using Backend.Models.DTOs;
 using Backend.Services.Users;
 
@@ -19,13 +21,18 @@ public class InvitationsController : ApiControllerBase
 
     [HttpPost]
     [Authorize]
+    [RequiresPermission(Permissions.UserInvite)]
     public async Task<ActionResult<UserDto>> Invite(InviteUserDto request, CancellationToken cancellationToken)
     {
-        var user = await _invitationService.InviteAsync(request, cancellationToken);
-
-        return user is not null
-            ? StatusCode(StatusCodes.Status201Created, user)
-            : Conflict(new { error = "A user with this email already exists." });
+        try
+        {
+            var user = await _invitationService.InviteAsync(request, cancellationToken);
+            return StatusCode(StatusCodes.Status201Created, user);
+        }
+        catch (UserAlreadyExistsException)
+        {
+            return Conflict(new { error = "A user with this email already exists." });
+        }
     }
 
     [HttpPost("verify")]
