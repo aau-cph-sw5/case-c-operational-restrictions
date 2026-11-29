@@ -317,7 +317,9 @@ function toCancellationAwarenessStatus(
     status !== "Unobtainable" &&
     status !== "NotTracked"
   ) {
-    throw new Error("The server returned an invalid cancellation awareness status.");
+    throw new Error(
+      "The server returned an invalid cancellation awareness status.",
+    );
   }
 
   return {
@@ -343,7 +345,9 @@ async function readCancellationAwarenessResponse(
 
   return body.map((entry) => {
     if (entry === null || typeof entry !== "object") {
-      throw new Error("The server returned an invalid cancellation awareness record.");
+      throw new Error(
+        "The server returned an invalid cancellation awareness record.",
+      );
     }
 
     return toCancellationAwarenessStatus(entry as Record<string, unknown>);

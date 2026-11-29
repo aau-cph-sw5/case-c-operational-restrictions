@@ -71,11 +71,15 @@ describe("CancellationAwarenessPanel", () => {
       }),
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Skriv en begrundelse.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Skriv en begrundelse.",
+    );
     expect(onOverride).not.toHaveBeenCalled();
 
     fireEvent.change(
-      screen.getByLabelText("Begrundelse for, at bekræftelsen ikke kan indhentes"),
+      screen.getByLabelText(
+        "Begrundelse for, at bekræftelsen ikke kan indhentes",
+      ),
       { target: { value: "  Supervisor is unreachable.  " } },
     );
     fireEvent.click(

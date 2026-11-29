@@ -2,6 +2,7 @@ using Backend.Exceptions;
 using Backend.Models.Entities;
 
 using Microsoft.EntityFrameworkCore;
+
 using Npgsql;
 
 namespace Backend.Data;
