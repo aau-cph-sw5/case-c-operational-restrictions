@@ -605,6 +605,7 @@ public class OperationalRestrictionService
                     Id = Guid.NewGuid(),
                     RequiresSignatureId = s.RequiresSignatureId,
                     OperationalRestrictionId = newRestrictionId,
+                    RestrictionVersion = original.Version + 1,
                     SigneeId = s.SigneeId,
                     SigneeRole = s.SigneeRole,
                     SignedAt = s.SignedAt

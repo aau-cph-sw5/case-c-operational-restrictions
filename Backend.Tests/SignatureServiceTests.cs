@@ -139,6 +139,126 @@ public class SignatureServiceTests
     }
 
     [Fact]
+    public async Task PendingRestrictionsAreCreatedIdempotentlyAndMustBeOpenedBeforeSigning()
+    {
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 3,
+            Title = "Current operational restriction",
+            StartDate = DateTime.UtcNow.AddMinutes(-1),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        _appDbContext.SaveChanges();
+
+        var pending = await _service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+        var required = Assert.Single(pending, item => item.RestrictionId == restriction.RestrictionId);
+        Assert.Equal(3, required.RestrictionVersion);
+
+        var repeatedLoad = await _service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+        Assert.Equal(required.RequiresSignatureId,
+            Assert.Single(repeatedLoad, item => item.RestrictionId == restriction.RestrictionId)
+                .RequiresSignatureId);
+
+        await Assert.ThrowsAsync<RequiresSignatureNotSignableException>(() =>
+            _service.SignRequiredSignatureAsync(required.RequiresSignatureId, DbSeeder.OscarId));
+
+        await _service.GetRequiredRestrictionForReviewAsync(
+            required.RequiresSignatureId, DbSeeder.OscarId);
+        var beforeSigning = DateTime.UtcNow;
+        var signature = await _service.SignRequiredSignatureAsync(
+            required.RequiresSignatureId, DbSeeder.OscarId);
+
+        Assert.Equal(DbSeeder.OscarId, signature.SigneeId);
+        Assert.Equal(3, signature.RestrictionVersion);
+        Assert.True(signature.SignedAt >= beforeSigning);
+        Assert.DoesNotContain(
+            await _service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId),
+            item => item.RestrictionId == restriction.RestrictionId);
+    }
+
+    [Fact]
+    public async Task NonOperatorDoesNotReceiveRequiredSignatures()
+    {
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 1,
+            Title = "Current operational restriction",
+            StartDate = DateTime.UtcNow.AddMinutes(-1),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        _appDbContext.SaveChanges();
+
+        var pending = await _service.GetPendingRequiredSignaturesAsync(DbSeeder.PlaceholderUserId);
+
+        Assert.Empty(pending);
+        Assert.DoesNotContain(
+            _appDbContext.RequiresSignatures,
+            required => required.SigneeId == DbSeeder.PlaceholderUserId
+                        && required.OperationalRestrictionId == restriction.RestrictionId);
+        await Assert.ThrowsAsync<NotOperatorException>(() =>
+            _service.GetRequiredRestrictionForReviewAsync(Guid.NewGuid(), DbSeeder.PlaceholderUserId));
+    }
+
+    [Fact]
+    public async Task PendingRestrictionsIncludeOnlyLatestVersionOfEachActiveRestriction()
+    {
+        var originalId = Guid.NewGuid();
+        var versions = Enumerable.Range(1, 3)
+            .Select(version => new OperationalRestriction
+            {
+                RestrictionId = Guid.NewGuid(),
+                OriginalOperationalRestrictionId = originalId,
+                Version = version,
+                State = RestrictionState.Active,
+                Title = "Versioned restriction",
+                StartDate = DateTime.UtcNow.AddHours(-1),
+                EndDate = DateTime.UtcNow.AddHours(1)
+            })
+            .ToList();
+        _appDbContext.OperationalRestrictions.AddRange(versions);
+        _appDbContext.SaveChanges();
+
+        var pending = await _service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+
+        var onlyVersion = Assert.Single(pending, item =>
+            versions.Any(version => version.RestrictionId == item.RestrictionId));
+        Assert.Equal(versions[2].RestrictionId, onlyVersion.RestrictionId);
+        Assert.Equal(3, onlyVersion.RestrictionVersion);
+    }
+
+    [Fact]
+    public async Task EmergencyOverrideIsRecordedForReporting()
+    {
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 1,
+            Title = "Urgent restriction",
+            StartDate = DateTime.UtcNow.AddMinutes(-1),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        _appDbContext.SaveChanges();
+
+        var created = await _service.RecordRequiredSignatureOverrideAsync(
+            DbSeeder.OscarId, "Urgent desk takeover");
+        var reported = await _service.GetRequiredSignatureOverridesAsync();
+
+        var audit = Assert.Single(reported);
+        Assert.Equal(created.Id, audit.Id);
+        Assert.Equal(DbSeeder.OscarId, audit.ActorId);
+        Assert.Contains("Urgent desk takeover", audit.Reason);
+        Assert.Contains(restriction.RestrictionId, audit.PendingRestrictionIds);
+    }
+
+    [Fact]
     public void GetRequiredSignaturesByRestrictionIdReturnsOnlyMatchingSignatures()
     {
         var restrictionId = Guid.NewGuid();

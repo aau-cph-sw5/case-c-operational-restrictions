@@ -22,6 +22,9 @@ public class AppDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<NotificationAuditEntry> NotificationAuditEntries => Set<NotificationAuditEntry>();
+    public DbSet<RequiresSignature> RequiresSignatures => Set<RequiresSignature>();
+    public DbSet<Signature> Signatures => Set<Signature>();
+    public DbSet<RequiredSignatureOverrideEvent> RequiredSignatureOverrideEvents => Set<RequiredSignatureOverrideEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -53,6 +56,31 @@ public class AppDbContext : DbContext
                 .WithMany(p => p.RolePermissions)
                 .HasForeignKey(rp => rp.PermissionId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RequiresSignature>(builder =>
+        {
+            builder.HasKey(required => required.Id);
+            builder.HasIndex(required => new
+            {
+                required.OperationalRestrictionId,
+                required.SigneeId
+            }).IsUnique();
+            builder.HasOne(required => required.OperationalRestriction)
+                .WithMany()
+                .HasForeignKey(required => required.OperationalRestrictionId)
+                .OnDelete(DeleteBehavior.Cascade);
+            builder.HasOne(required => required.Signee)
+                .WithMany()
+                .HasForeignKey(required => required.SigneeId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Signature>().ToTable("Signature");
+        modelBuilder.Entity<RequiredSignatureOverrideEvent>(builder =>
+        {
+            builder.HasKey(auditEvent => auditEvent.Id);
+            builder.ToTable("RequiredSignatureOverrideEvents");
         });
 
         modelBuilder.Entity<UserRoleAssignment>(builder =>
@@ -143,12 +171,16 @@ public class AppDbContext : DbContext
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         RejectNotificationAuditChanges();
+        RejectSignatureChanges();
+        RejectRequiredSignatureOverrideChanges();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         RejectNotificationAuditChanges();
+        RejectSignatureChanges();
+        RejectRequiredSignatureOverrideChanges();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
@@ -160,5 +192,23 @@ public class AppDbContext : DbContext
 
         if (hasChangedEntries)
             throw new InvalidOperationException("Notification audit entries are append-only and cannot be changed or deleted.");
+    }
+
+    private void RejectSignatureChanges()
+    {
+        var changed = ChangeTracker.Entries<Signature>()
+            .Any(entry => entry.State is EntityState.Modified or EntityState.Deleted);
+
+        if (changed)
+            throw new InvalidOperationException("Signatures are immutable and cannot be changed or deleted.");
+    }
+
+    private void RejectRequiredSignatureOverrideChanges()
+    {
+        var changed = ChangeTracker.Entries<RequiredSignatureOverrideEvent>()
+            .Any(entry => entry.State is EntityState.Modified or EntityState.Deleted);
+
+        if (changed)
+            throw new InvalidOperationException("Required-signature override records are append-only and cannot be changed or deleted.");
     }
 }

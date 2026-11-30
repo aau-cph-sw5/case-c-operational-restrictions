@@ -331,6 +331,69 @@ namespace Backend.Migrations
                     b.ToTable("RolePermissions");
                 });
 
+            modelBuilder.Entity("Backend.Models.Entities.RequiresSignature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OperationalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RequiresSignatureStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SigneeId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationalRestrictionId", "SigneeId")
+                        .IsUnique();
+
+                    b.HasIndex("SigneeId");
+
+                    b.ToTable("RequiresSignatures");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.RequiredSignatureOverrideEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PendingCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PendingRestrictionIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RequiredSignatureOverrideEvents");
+                });
+
             modelBuilder.Entity("Backend.Models.Entities.Signature", b =>
                 {
                     b.Property<Guid>("Id")
@@ -339,6 +402,9 @@ namespace Backend.Migrations
 
                     b.Property<Guid>("OperationalRestrictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("RestrictionVersion")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("RequiresSignatureId")
                         .HasColumnType("uuid");
@@ -467,6 +533,25 @@ namespace Backend.Migrations
                     b.Navigation("Permission");
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.RequiresSignature", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.OperationalRestriction", "OperationalRestriction")
+                        .WithMany()
+                        .HasForeignKey("OperationalRestrictionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Backend.Models.Entities.User", "Signee")
+                        .WithMany()
+                        .HasForeignKey("SigneeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OperationalRestriction");
+
+                    b.Navigation("Signee");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.Signature", b =>

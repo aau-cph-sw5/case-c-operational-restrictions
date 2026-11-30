@@ -65,6 +65,14 @@ public class NotRequiredSignerException : Exception
     }
 }
 
+public class NotOperatorException : Exception
+{
+    public NotOperatorException(Guid userId)
+        : base($"User {userId} does not have the Operator role")
+    {
+    }
+}
+
 public class RequiresSignatureNotSignableException : Exception
 {
     public RequiresSignatureNotSignableException(Guid requiresSignatureId, string status)
