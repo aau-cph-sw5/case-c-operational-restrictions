@@ -1,7 +1,7 @@
 // PAGE:
 // Route-level screen component rendered by React Router for a specific URL
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { authService } from "../services/authService";
 
 export function LoginPage() {
