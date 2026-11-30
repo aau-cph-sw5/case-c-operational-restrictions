@@ -99,4 +99,26 @@ describe("SignatureRestrictionCard", () => {
     expect(screen.getByText("Operator One")).toBeInTheDocument();
     expect(screen.getByText("Operator Two")).toBeInTheDocument();
   });
+
+  it("shows the signature timestamp when an operator has signed", () => {
+    const signedOperators = operators.map((operator) => ({
+      ...operator,
+      cells: operator.cells.map((cell) => ({
+        ...cell,
+        isSigned: true,
+        signedAt: "2026-11-19T14:32:00Z",
+      })),
+    }));
+
+    render(
+      <SignatureRestrictionCard
+        restriction={restriction}
+        operators={signedOperators}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(screen.getAllByText(/19 Nov 2026/)).toHaveLength(2);
+  });
 });

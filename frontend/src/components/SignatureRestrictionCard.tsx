@@ -117,10 +117,23 @@ export function SignatureRestrictionCard({
                   </span>
 
                   {employee.signed ? (
-                    <span className="flex items-center gap-2 text-[#1E745B]">
-                      <CheckCircle2 className="size-5 shrink-0" aria-hidden />
-                      Signed
-                    </span>
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="flex items-center gap-2 text-[#1E745B]">
+                        <CheckCircle2 className="size-5 shrink-0" aria-hidden />
+                        Signed
+                      </span>
+                      {employee.signedAt && (
+                        <span className="font-['Inter',sans-serif] text-xs text-[#6B6B6B]">
+                          {new Date(employee.signedAt).toLocaleString("en-GB", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      )}
+                    </div>
                   ) : (
                     <span className="flex items-center gap-2 text-[#EF7D00]">
                       <OctagonAlert className="size-5 shrink-0" aria-hidden />
