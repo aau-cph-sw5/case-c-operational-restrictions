@@ -61,10 +61,6 @@ export function LoginPage() {
       </form>
 
       {error && <p className="error">{error}</p>}
-
-      <p>
-        <Link to="/restrictions">Go to Overview page</Link>
-      </p>
     </div>
   );
 }
