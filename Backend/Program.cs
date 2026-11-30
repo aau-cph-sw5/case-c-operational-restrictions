@@ -25,6 +25,7 @@ builder.Services.AddScoped<IExampleService, ExampleService>();
 
 
 // Register Lifecycle services
+builder.Services.AddSingleton<IRestrictionEventBroadcaster, RestrictionEventBroadcaster>();
 builder.Services.AddScoped<RestrictionLifecycleService>();
 builder.Services.AddScoped<IOperationalRestrictionService, OperationalRestrictionService>();
 builder.Services.AddScoped<IOperationalRestrictionRepository, OperationalRestrictionRepository>();
