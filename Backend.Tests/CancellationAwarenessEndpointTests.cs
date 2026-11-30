@@ -65,17 +65,12 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
     }
 
     [Fact]
-    public async Task FinalCancellationIsBlockedUntilImplementationSignerConfirms()
+    public async Task FinalCancellationIsBlockedUntilEveryImplementationSignerConfirms()
     {
         var restrictionId = await SeedCancellationApprovedRestrictionAsync();
         var supervisor = CreateClientFor(DbSeeder.MikkelId);
 
-        var blockedResponse = await supervisor.PostAsync(
-            $"/api/restrictions/{restrictionId}/cancel/sign",
-            content: null,
-            TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.Conflict, blockedResponse.StatusCode);
+        await AssertFinalCancellationAsync(restrictionId, HttpStatusCode.Conflict);
 
         var confirmationResponse = await supervisor.PostAsync(
             $"/api/restrictions/{restrictionId}/cancellation-awareness/confirm",
@@ -84,8 +79,8 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
 
         Assert.Equal(HttpStatusCode.OK, confirmationResponse.StatusCode);
         var awareness = await ReadAsync<List<CancellationAwarenessStatusDto>>(confirmationResponse);
-        var signerStatus = Assert.Single(awareness);
-        Assert.Equal(DbSeeder.MikkelId, signerStatus.SignerId);
+        Assert.Equal(ImplementationSignerIds.Length, awareness.Count);
+        var signerStatus = Assert.Single(awareness, status => status.SignerId == DbSeeder.MikkelId);
         Assert.Equal("Confirmed", signerStatus.Status);
         Assert.Equal(DbSeeder.MikkelId, signerStatus.RecordedByUserId);
 
@@ -94,6 +89,12 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
             content: null,
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Conflict, duplicateResponse.StatusCode);
+
+        // One or two of three confirmations is still partial completion.
+        await AssertFinalCancellationAsync(restrictionId, HttpStatusCode.Conflict);
+        await ConfirmAsync(DbSeeder.AnnaId, restrictionId);
+        await AssertFinalCancellationAsync(restrictionId, HttpStatusCode.Conflict);
+        await ConfirmAsync(DbSeeder.PlaceholderUserId, restrictionId);
 
         var cancellationResponse = await supervisor.PostAsync(
             $"/api/restrictions/{restrictionId}/cancel/sign",
@@ -115,30 +116,32 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
             $"/api/restrictions/{restrictionId}/cancellation-awareness/unobtainable",
             new
             {
-                signerId = DbSeeder.MikkelId,
-                reason = "The Control Room Supervisor has left the organization."
+                signerId = DbSeeder.PlaceholderUserId,
+                reason = "The originator has left the organization."
             },
             cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, overrideResponse.StatusCode);
         var awareness = await ReadAsync<List<CancellationAwarenessStatusDto>>(overrideResponse);
-        var signerStatus = Assert.Single(awareness);
+        var signerStatus = Assert.Single(awareness, status => status.SignerId == DbSeeder.PlaceholderUserId);
         Assert.Equal("Unobtainable", signerStatus.Status);
-        Assert.Equal("The Control Room Supervisor has left the organization.", signerStatus.Reason);
+        Assert.Equal("The originator has left the organization.", signerStatus.Reason);
         Assert.Equal(DbSeeder.AnnaId, signerStatus.RecordedByUserId);
 
         var persistedResponse = await manager.GetAsync(
             $"/api/restrictions/{restrictionId}/cancellation-awareness",
             TestContext.Current.CancellationToken);
         var persisted = await ReadAsync<List<CancellationAwarenessStatusDto>>(persistedResponse);
-        Assert.Equal(signerStatus.Reason, Assert.Single(persisted).Reason);
+        Assert.Equal(
+            signerStatus.Reason,
+            Assert.Single(persisted, status => status.SignerId == DbSeeder.PlaceholderUserId).Reason);
 
-        var cancellationResponse = await CreateClientFor(DbSeeder.MikkelId).PostAsync(
-            $"/api/restrictions/{restrictionId}/cancel/sign",
-            content: null,
-            TestContext.Current.CancellationToken);
+        // The override covers one signer only; the others are still outstanding.
+        await AssertFinalCancellationAsync(restrictionId, HttpStatusCode.Conflict);
+        await ConfirmAsync(DbSeeder.AnnaId, restrictionId);
+        await ConfirmAsync(DbSeeder.MikkelId, restrictionId);
 
-        Assert.Equal(HttpStatusCode.OK, cancellationResponse.StatusCode);
+        await AssertFinalCancellationAsync(restrictionId, HttpStatusCode.OK);
     }
 
     [Fact]
@@ -152,8 +155,8 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var status = Assert.Single(await ReadAsync<List<CancellationAwarenessStatusDto>>(response));
-        Assert.Equal("Confirmed", status.Status);
+        var statuses = await ReadAsync<List<CancellationAwarenessStatusDto>>(response);
+        Assert.Equal("Confirmed", Assert.Single(statuses, status => status.SignerId == DbSeeder.MikkelId).Status);
     }
 
     [Fact]
@@ -187,7 +190,7 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
     {
         var restrictionId = await SeedCancellationApprovedRestrictionAsync();
 
-        var response = await CreateClientFor(DbSeeder.AnnaId).PostAsync(
+        var response = await CreateClientFor(DbSeeder.LarsId).PostAsync(
             $"/api/restrictions/{restrictionId}/cancellation-awareness/confirm",
             content: null,
             TestContext.Current.CancellationToken);
@@ -218,14 +221,45 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var status = Assert.Single(await ReadAsync<List<CancellationAwarenessStatusDto>>(response));
-        Assert.Equal("NotTracked", status.Status);
+        var statuses = await ReadAsync<List<CancellationAwarenessStatusDto>>(response);
+        Assert.Equal(ImplementationSignerIds.Length, statuses.Count);
+        Assert.All(statuses, status => Assert.Equal("NotTracked", status.Status));
     }
 
+    private static readonly Guid[] ImplementationSignerIds =
+    [
+        DbSeeder.PlaceholderUserId,
+        DbSeeder.AnnaId,
+        DbSeeder.MikkelId
+    ];
+
+    private async Task ConfirmAsync(Guid signerId, Guid restrictionId)
+    {
+        var response = await CreateClientFor(signerId).PostAsync(
+            $"/api/restrictions/{restrictionId}/cancellation-awareness/confirm",
+            content: null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private async Task AssertFinalCancellationAsync(Guid restrictionId, HttpStatusCode expected)
+    {
+        var response = await CreateClientFor(DbSeeder.MikkelId).PostAsync(
+            $"/api/restrictions/{restrictionId}/cancel/sign",
+            content: null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    // The Active version carries the implementation signatures; later states
+    // are a newer version in the same chain, as in the real lifecycle.
     private async Task<Guid> SeedCancellationApprovedRestrictionAsync(
         RestrictionState state = RestrictionState.CancellationApproved)
     {
         var restrictionId = Guid.NewGuid();
+        var currentVersionId = state == RestrictionState.Active ? restrictionId : Guid.NewGuid();
         var now = DateTime.UtcNow;
 
         using var scope = _factory.Services.CreateScope();
@@ -235,13 +269,43 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
             RestrictionId = restrictionId,
             OriginatorUserId = DbSeeder.PlaceholderUserId,
             CreatedBy = DbSeeder.PlaceholderUserId,
-            State = state,
+            State = RestrictionState.Active,
             StartDate = now,
             CreatedAt = now,
             Title = "Cancellation awareness test",
             RestrictionDescription = "Test restriction",
-            CancellationDescription = "Test cancellation"
+            CancellationDescription = "Test cancellation",
+            Version = 1,
+            SignatureSheet = ImplementationSignerIds
+                .Select((signerId, index) => new Signature
+                {
+                    Id = Guid.NewGuid(),
+                    RequiresSignatureId = Guid.NewGuid(),
+                    OperationalRestrictionId = restrictionId,
+                    SigneeId = signerId,
+                    SigneeRole = "Test",
+                    SignedAt = now.AddMinutes(-10 + index)
+                })
+                .ToList()
         });
+
+        if (currentVersionId != restrictionId)
+        {
+            await dbContext.OperationalRestrictions.AddAsync(new OperationalRestriction
+            {
+                RestrictionId = currentVersionId,
+                OriginalOperationalRestrictionId = restrictionId,
+                OriginatorUserId = DbSeeder.PlaceholderUserId,
+                CreatedBy = DbSeeder.PlaceholderUserId,
+                State = state,
+                StartDate = now,
+                CreatedAt = now,
+                Title = "Cancellation awareness test",
+                RestrictionDescription = "Test restriction",
+                CancellationDescription = "Test cancellation",
+                Version = 2
+            });
+        }
 
         var events = new List<RestrictionTransitionEvent>
         {
@@ -307,7 +371,7 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
 
         await dbContext.RestrictionTransitionEvents.AddRangeAsync(events);
         await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
-        return restrictionId;
+        return currentVersionId;
     }
 
     private HttpClient CreateClientFor(Guid userId)

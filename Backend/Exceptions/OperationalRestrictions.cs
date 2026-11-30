@@ -99,8 +99,8 @@ public class NotImplementationSignerException : Exception
 
 public class CancellationAwarenessIncompleteException : Exception
 {
-    public CancellationAwarenessIncompleteException(Guid restrictionId, Guid signerId)
-        : base($"Cancellation awareness from implementation signer {signerId} is required before restriction {restrictionId} can be taken out of force.")
+    public CancellationAwarenessIncompleteException(Guid restrictionId, IReadOnlyCollection<Guid> signerIds)
+        : base($"Cancellation awareness from implementation signer(s) {string.Join(", ", signerIds)} is required before restriction {restrictionId} can be taken out of force.")
     {
     }
 }

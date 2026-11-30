@@ -432,15 +432,18 @@ public class OperationalRestrictionService
             throw new NotControlRoomSupervisorException(actorId);
 
         var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
-        var implementationSignerId = await GetImplementationSignerIdAsync(originalId);
-        if (!implementationSignerId.HasValue)
+        var signerIds = await GetImplementationSignerIdsAsync(originalId);
+        if (signerIds.Count == 0)
             throw new InvalidOperationException(
-                "The Control Room Supervisor who implemented this restriction could not be determined.");
+                "The signers of this restriction's implementation could not be determined.");
 
         var awarenessRepository = GetCancellationAwarenessRepository();
-        var awareness = await awarenessRepository.GetAsync(originalId, implementationSignerId.Value);
-        if (awareness == null)
-            throw new CancellationAwarenessIncompleteException(id, implementationSignerId.Value);
+        var accountedSignerIds = (await awarenessRepository.GetByOriginalRestrictionIdAsync(originalId))
+            .Select(record => record.ImplementationSignerId)
+            .ToHashSet();
+        var outstandingSignerIds = signerIds.Where(signerId => !accountedSignerIds.Contains(signerId)).ToList();
+        if (outstandingSignerIds.Count > 0)
+            throw new CancellationAwarenessIncompleteException(id, outstandingSignerIds);
 
         return await SignCancellationAndTransitionAsync(
             id, RestrictionAction.ControlRoomCancellation, actorId, RoleNames.ControlroomSupervisor);
@@ -453,51 +456,46 @@ public class OperationalRestrictionService
             throw new OperationalRestrictionNotFoundException(id);
 
         var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
-        var implementationSignerId = await GetImplementationSignerIdAsync(originalId);
-        if (!implementationSignerId.HasValue)
+        var signerIds = await GetImplementationSignerIdsAsync(originalId);
+        if (signerIds.Count == 0)
         {
             if (restriction.State is RestrictionState.PendingCancellation or RestrictionState.CancellationApproved)
             {
                 throw new InvalidOperationException(
-                    "The Control Room Supervisor who implemented this restriction could not be determined.");
+                    "The signers of this restriction's implementation could not be determined.");
             }
 
             return new List<CancellationAwarenessStatusDto>();
         }
 
         var awarenessRepository = GetCancellationAwarenessRepository();
-        var record = await awarenessRepository.GetAsync(originalId, implementationSignerId.Value);
-        if (record == null && restriction.State == RestrictionState.OutOfForce)
-        {
-            return new List<CancellationAwarenessStatusDto>
-            {
-                new()
-                {
-                    SignerId = implementationSignerId.Value,
-                    SignerName = await awarenessRepository.GetUserNameAsync(implementationSignerId.Value)
-                        ?? implementationSignerId.Value.ToString(),
-                    Status = "NotTracked"
-                }
-            };
-        }
+        var records = (await awarenessRepository.GetByOriginalRestrictionIdAsync(originalId))
+            .ToDictionary(record => record.ImplementationSignerId);
 
-        var signerName = record?.ImplementationSignerName
-            ?? await awarenessRepository.GetUserNameAsync(implementationSignerId.Value)
-            ?? implementationSignerId.Value.ToString();
-
-        return new List<CancellationAwarenessStatusDto>
+        var statuses = new List<CancellationAwarenessStatusDto>();
+        foreach (var signerId in signerIds)
         {
-            new()
+            records.TryGetValue(signerId, out var record);
+
+            // Cancellations completed before awareness tracking have no records.
+            var status = record?.Outcome.ToString()
+                ?? (restriction.State == RestrictionState.OutOfForce ? "NotTracked" : "Pending");
+
+            statuses.Add(new CancellationAwarenessStatusDto
             {
-                SignerId = implementationSignerId.Value,
-                SignerName = signerName,
-                Status = record?.Outcome.ToString() ?? "Pending",
+                SignerId = signerId,
+                SignerName = record?.ImplementationSignerName
+                    ?? await awarenessRepository.GetUserNameAsync(signerId)
+                    ?? signerId.ToString(),
+                Status = status,
                 Reason = record?.Reason,
                 RecordedByUserId = record?.ActorId,
                 RecordedByName = record?.ActorName,
                 RecordedAt = record?.OccurredAt
-            }
-        };
+            });
+        }
+
+        return statuses;
     }
 
     public Task<List<CancellationAwarenessStatusDto>> ConfirmCancellationAwarenessAsync(
@@ -543,8 +541,7 @@ public class OperationalRestrictionService
         EnsureCancellationAwarenessCanBeRecorded(restriction);
 
         var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
-        var implementationSignerId = await GetImplementationSignerIdAsync(originalId);
-        if (!implementationSignerId.HasValue || implementationSignerId.Value != signerId)
+        if (!(await GetImplementationSignerIdsAsync(originalId)).Contains(signerId))
             throw new NotImplementationSignerException(signerId);
 
         var awarenessRepository = GetCancellationAwarenessRepository();
@@ -578,22 +575,27 @@ public class OperationalRestrictionService
                 restriction.State.ToString());
     }
 
-    private async Task<Guid?> GetImplementationSignerIdAsync(Guid originalRestrictionId)
+    // Implementation signers are everyone on the signature sheet of the latest
+    // Active version; cancellation signatures land on later versions.
+    private async Task<List<Guid>> GetImplementationSignerIdsAsync(Guid originalRestrictionId)
     {
-        var events = await _transitionEventRepository.GetByOriginalRestrictionIdAsync(originalRestrictionId);
-        var latestCancellationStart = events
-            .Where(item => item.Action == RestrictionAction.OriginatorStartCancellation)
-            .OrderByDescending(item => item.OccurredAt)
-            .FirstOrDefault();
+        var activeVersions = await _repository.GetAllAsync(
+            r => (r.RestrictionId == originalRestrictionId
+                    || r.OriginalOperationalRestrictionId == originalRestrictionId)
+                && r.State == RestrictionState.Active);
+        var activeVersion = activeVersions.MaxBy(version => version.Version);
+        if (activeVersion == null)
+            return new List<Guid>();
 
-        var implementationEvent = events
-            .Where(item => item.Action == RestrictionAction.Active
-                && item.ToState == RestrictionState.Active
-                && (latestCancellationStart == null || item.OccurredAt < latestCancellationStart.OccurredAt))
-            .OrderByDescending(item => item.OccurredAt)
-            .FirstOrDefault();
+        // GetAllAsync does not load signatures, so reload the version by id.
+        var withSignatures = await _repository.GetByIdAsync(activeVersion.RestrictionId);
 
-        return implementationEvent?.ActorId;
+        return withSignatures?.SignatureSheet
+            .OrderBy(signature => signature.SignedAt)
+            .Select(signature => signature.SigneeId)
+            .Distinct()
+            .ToList()
+            ?? new List<Guid>();
     }
 
     private ICancellationAwarenessRepository GetCancellationAwarenessRepository()
