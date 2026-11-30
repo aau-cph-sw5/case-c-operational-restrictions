@@ -49,7 +49,8 @@ export function RequiredSignaturesGate({
     void reload();
   }, [reload]);
 
-  const blocked = !bypassed && (loading || error !== null || requiredSignatures.length > 0);
+  const blocked =
+    !bypassed && (loading || error !== null || requiredSignatures.length > 0);
 
   async function handleOpen(item: RequiredSignatureDto) {
     setSelected(item);
@@ -139,14 +140,19 @@ export function RequiredSignaturesGate({
                   <h1 id="shift-gate-title" className="text-xl font-bold">
                     {selected.title}
                   </h1>
-                  <p id="shift-gate-description" className="text-sm text-muted-foreground">
+                  <p
+                    id="shift-gate-description"
+                    className="text-sm text-muted-foreground"
+                  >
                     Læs hele restriktionen, før du underskriver.
                   </p>
                 </header>
                 <div className="min-h-0 flex-1 overflow-y-auto p-4">
                   {opening && <p role="status">Åbner restriktion...</p>}
                   {error && <ErrorAlert>{error}</ErrorAlert>}
-                  {restriction && <RestrictionDetails restriction={restriction} />}
+                  {restriction && (
+                    <RestrictionDetails restriction={restriction} />
+                  )}
                 </div>
                 <footer className="border-t p-4">
                   <Button
@@ -197,7 +203,9 @@ export function RequiredSignaturesGate({
                     onClick={handleOverride}
                     disabled={!overrideReason.trim() || overrideSubmitting}
                   >
-                    {overrideSubmitting ? "Registrerer..." : "Registrer og fortsæt"}
+                    {overrideSubmitting
+                      ? "Registrerer..."
+                      : "Registrer og fortsæt"}
                   </Button>
                 </footer>
               </>
@@ -208,8 +216,8 @@ export function RequiredSignaturesGate({
                     Læs og underskriv restriktioner
                   </h1>
                   <p id="shift-gate-description">
-                    Alle restriktioner i kraft skal læses og underskrives, før du
-                    kan fortsætte til arbejdsfladen.
+                    Alle restriktioner i kraft skal læses og underskrives, før
+                    du kan fortsætte til arbejdsfladen.
                   </p>
                   {!loading && !error && (
                     <p className="font-bold text-orange-700">
@@ -221,7 +229,10 @@ export function RequiredSignaturesGate({
                   {loading && <p role="status">Henter restriktioner...</p>}
                   {error && <ErrorAlert>{error}</ErrorAlert>}
                   {!loading && !error && (
-                    <ul aria-label="Restriktioner, der kræver underskrift" className="space-y-2">
+                    <ul
+                      aria-label="Restriktioner, der kræver underskrift"
+                      className="space-y-2"
+                    >
                       {requiredSignatures.map((item) => (
                         <li key={item.requiresSignatureId}>
                           <button
@@ -230,7 +241,9 @@ export function RequiredSignaturesGate({
                             className="flex min-h-12 w-full items-center gap-3 rounded-lg border border-blue-600 bg-blue-50 p-4 text-left"
                           >
                             <span className="min-w-0 flex-1">
-                              <span className="block font-bold">{item.title}</span>
+                              <span className="block font-bold">
+                                {item.title}
+                              </span>
                               {item.reference && (
                                 <span className="block text-sm text-muted-foreground">
                                   {item.reference}

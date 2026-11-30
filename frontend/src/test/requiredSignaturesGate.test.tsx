@@ -69,7 +69,9 @@ describe("RequiredSignaturesGate", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /åbn for at læse og underskrive/i }),
     );
-    expect(await screen.findByText("Do not enter the worksite.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Do not enter the worksite."),
+    ).toBeInTheDocument();
     expect(mocks.openRequiredRestriction).toHaveBeenCalledWith("required-1");
 
     fireEvent.click(

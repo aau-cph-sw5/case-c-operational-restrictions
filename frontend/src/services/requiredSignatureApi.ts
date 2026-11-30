@@ -65,8 +65,7 @@ function toRestrictionDto(value: unknown): RestrictionDto {
     })),
     history: history.map((event) => ({
       action: String(event.action ?? ""),
-      fromState:
-        typeof event.fromState === "string" ? event.fromState : null,
+      fromState: typeof event.fromState === "string" ? event.fromState : null,
       toState: String(event.toState ?? ""),
       actorId: String(event.actorId ?? ""),
       occurredAt: String(event.occurredAt ?? ""),
