@@ -54,6 +54,17 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
     }
 
     [Fact]
+    public async Task FinalCancellationReturnsNotFoundForNonexistentRestriction()
+    {
+        var response = await CreateClientFor(DbSeeder.MikkelId).PostAsync(
+            $"/api/restrictions/{Guid.NewGuid()}/cancel/sign",
+            content: null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
     public async Task FinalCancellationIsBlockedUntilImplementationSignerConfirms()
     {
         var restrictionId = await SeedCancellationApprovedRestrictionAsync();

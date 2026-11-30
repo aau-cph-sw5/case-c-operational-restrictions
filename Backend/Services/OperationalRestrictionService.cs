@@ -424,7 +424,8 @@ public class OperationalRestrictionService
         Guid id,
         Guid actorId)
     {
-        var restriction = await GetRestrictionOrThrowAsync(id);
+        var restriction = await _repository.GetByIdAsync(id)
+            ?? throw new OperationalRestrictionNotFoundException(id);
         if (restriction.State != RestrictionState.CancellationApproved)
             throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
         if (!_signatureService.HasRole(actorId, RoleNames.ControlroomSupervisor))
