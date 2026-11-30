@@ -10,6 +10,7 @@ import type {
 import type { RestrictionApiError } from "../types/restrictionApiError";
 import type {
   RestrictionDto,
+  CancellationAwarenessStatusDto,
   SignatureDto,
   SignatureStatusDto,
 } from "../types/restrictionDto";
@@ -304,4 +305,102 @@ export async function approveCancellation(id: string): Promise<RestrictionDto> {
 // The Control Room Supervisor signs to take the restriction out of force.
 export async function signCancellation(id: string): Promise<RestrictionDto> {
   return postRestrictionAction(id, "cancel/sign");
+}
+
+function toCancellationAwarenessStatus(
+  raw: Record<string, unknown>,
+): CancellationAwarenessStatusDto {
+  const status = String(raw.status ?? "Pending");
+  if (
+    status !== "Pending" &&
+    status !== "Confirmed" &&
+    status !== "Unobtainable" &&
+    status !== "NotTracked"
+  ) {
+    throw new Error(
+      "The server returned an invalid cancellation awareness status.",
+    );
+  }
+
+  return {
+    signerId: String(raw.signerId ?? ""),
+    signerName: String(raw.signerName ?? ""),
+    status,
+    reason: typeof raw.reason === "string" ? raw.reason : null,
+    recordedByUserId:
+      typeof raw.recordedByUserId === "string" ? raw.recordedByUserId : null,
+    recordedByName:
+      typeof raw.recordedByName === "string" ? raw.recordedByName : null,
+    recordedAt: typeof raw.recordedAt === "string" ? raw.recordedAt : null,
+  };
+}
+
+async function readCancellationAwarenessResponse(
+  response: Response,
+): Promise<CancellationAwarenessStatusDto[]> {
+  const body: unknown = await response.json();
+  if (!Array.isArray(body)) {
+    throw new Error("The server returned invalid cancellation awareness data.");
+  }
+
+  return body.map((entry) => {
+    if (entry === null || typeof entry !== "object") {
+      throw new Error(
+        "The server returned an invalid cancellation awareness record.",
+      );
+    }
+
+    return toCancellationAwarenessStatus(entry as Record<string, unknown>);
+  });
+}
+
+export async function getCancellationAwareness(
+  id: string,
+): Promise<CancellationAwarenessStatusDto[]> {
+  const response = await fetch(
+    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness`,
+    { headers: getAuthHeaders() },
+  );
+
+  if (!response.ok) {
+    throw createApiError(response.status, `HTTP ${response.status}`);
+  }
+
+  return readCancellationAwarenessResponse(response);
+}
+
+export async function confirmCancellationAwareness(
+  id: string,
+): Promise<CancellationAwarenessStatusDto[]> {
+  const response = await fetch(
+    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/confirm`,
+    { method: "POST", headers: getAuthHeaders() },
+  );
+
+  if (!response.ok) {
+    throw createApiError(response.status, `HTTP ${response.status}`);
+  }
+
+  return readCancellationAwarenessResponse(response);
+}
+
+export async function markCancellationAwarenessUnobtainable(
+  id: string,
+  signerId: string,
+  reason: string,
+): Promise<CancellationAwarenessStatusDto[]> {
+  const response = await fetch(
+    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/unobtainable`,
+    {
+      method: "POST",
+      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ signerId, reason }),
+    },
+  );
+
+  if (!response.ok) {
+    throw createApiError(response.status, `HTTP ${response.status}`);
+  }
+
+  return readCancellationAwarenessResponse(response);
 }

@@ -66,4 +66,16 @@ public interface IOperationalRestrictionService
     Task<OperationalRestrictionDto> ControlRoomCancellationAsync(
           Guid id,
           Guid actorId);
+
+    Task<List<CancellationAwarenessStatusDto>> GetCancellationAwarenessAsync(Guid id, Guid currentUserId);
+
+    Task<List<CancellationAwarenessStatusDto>> ConfirmCancellationAwarenessAsync(
+          Guid id,
+          Guid signerId);
+
+    Task<List<CancellationAwarenessStatusDto>> RecordCancellationAwarenessUnobtainableAsync(
+          Guid id,
+          Guid signerId,
+          string reason,
+          Guid managerId);
 }

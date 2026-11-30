@@ -56,3 +56,13 @@ export interface SignatureStatusDto {
   signeeRole: string;
   status: string;
 }
+
+export interface CancellationAwarenessStatusDto {
+  signerId: string;
+  signerName: string;
+  status: "Pending" | "Confirmed" | "Unobtainable" | "NotTracked";
+  reason: string | null;
+  recordedByUserId: string | null;
+  recordedByName: string | null;
+  recordedAt: string | null;
+}

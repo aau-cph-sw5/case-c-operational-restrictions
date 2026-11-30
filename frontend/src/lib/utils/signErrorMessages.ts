@@ -90,3 +90,20 @@ export function cancellationErrorMessage(
   }
   return t.cancellationFailed;
 }
+
+export function cancellationAwarenessErrorMessage(error: unknown): string {
+  if (isRestrictionApiError(error)) {
+    switch (error.status) {
+      case 400:
+        return t.cancellationAwarenessReasonRequired;
+      case 401:
+      case 403:
+        return t.cancellationAwarenessForbidden;
+      case 404:
+      case 409:
+        return t.cancellationAwarenessConflict;
+    }
+  }
+
+  return t.cancellationAwarenessFailed;
+}
