@@ -3,6 +3,7 @@ import { ErrorPage } from "@/components/common/ErrorPage.tsx";
 import { SuccessAlert } from "@/components/common/SuccessAlert.tsx";
 import { TemporaryBackButton } from "@/components/common/TemporaryBackButton.tsx";
 import { RequestedChangesNotice } from "@/components/RestrictionDetail/RequestedChangesNotice.tsx";
+import { CancellationAwarenessPanel } from "@/components/RestrictionDetail/CancellationAwarenessPanel.tsx";
 import { RestrictionActions } from "@/components/RestrictionDetail/RestrictionActions.tsx";
 import { RestrictionDetails } from "@/components/RestrictionDetail/RestrictionDetails.tsx";
 import { RestrictionHeader } from "@/components/RestrictionDetail/RestrictionHeader.tsx";
@@ -13,6 +14,7 @@ import { requestChangesErrorMessage } from "@/lib/utils/requestChangesErrorMessa
 import {
   approveErrorMessage,
   cancellationErrorMessage,
+  cancellationAwarenessErrorMessage,
   signErrorMessage,
   signForImplementationErrorMessage,
 } from "@/lib/utils/signErrorMessages.ts";
@@ -26,11 +28,15 @@ import {
 } from "../hooks/useRestrictionPermissions";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import { useRestriction } from "../hooks/useRestriction";
-import type { SignatureStatusDto } from "../types/restrictionDto";
+import type {
+  CancellationAwarenessStatusDto,
+  SignatureStatusDto,
+} from "../types/restrictionDto";
 import { restrictionTexts as t } from "../lib/restrictionTexts";
 import type { RestrictionDto } from "../types/restrictionDto";
 import {
   getRestrictionById,
+  getCancellationAwareness,
   getSignatureStatuses,
   approveCancellation,
   approveRestriction,
@@ -39,6 +45,8 @@ import {
   signForImplementation,
   signRestriction,
   startCancellation,
+  confirmCancellationAwareness,
+  markCancellationAwarenessUnobtainable,
 } from "../services/restrictionApi";
 
 const cancellationSteps: Record<
@@ -66,6 +74,59 @@ export function RestrictionDetailPage() {
   const [signatureStatuses, setSignatureStatuses] = useState<
     SignatureStatusDto[]
   >([]);
+  const [cancellationAwareness, setCancellationAwareness] = useState<
+    CancellationAwarenessStatusDto[]
+  >([]);
+  const [cancellationAwarenessLoading, setCancellationAwarenessLoading] =
+    useState(true);
+  const [cancellationAwarenessAction, setCancellationAwarenessAction] =
+    useState<"confirm" | "override" | null>(null);
+  const [cancellationAwarenessError, setCancellationAwarenessError] = useState<
+    string | null
+  >(null);
+  const [cancellationAwarenessSuccess, setCancellationAwarenessSuccess] =
+    useState<string | null>(null);
+
+  async function refreshCancellationAwareness(restrictionId: string) {
+    const statuses = await getCancellationAwareness(restrictionId);
+    setCancellationAwareness(statuses);
+  }
+
+  useEffect(() => {
+    if (!id) {
+      setCancellationAwareness([]);
+      setCancellationAwarenessLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setCancellationAwareness([]);
+    setCancellationAwarenessLoading(true);
+    setCancellationAwarenessAction(null);
+    setCancellationAwarenessError(null);
+    setCancellationAwarenessSuccess(null);
+    getCancellationAwareness(id)
+      .then((statuses) => {
+        if (!cancelled) setCancellationAwareness(statuses);
+      })
+      .catch((error: unknown) => {
+        console.error("Failed to load cancellation awareness:", error);
+        if (!cancelled) {
+          setCancellationAwareness([]);
+          setCancellationAwarenessError(
+            cancellationAwarenessErrorMessage(error),
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCancellationAwarenessLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
   useEffect(() => {
     if (!id) {
       setSignatureStatuses([]);
@@ -226,6 +287,59 @@ export function RestrictionDetailPage() {
     }
   }
 
+  async function handleConfirmCancellationAwareness() {
+    if (!restriction) return;
+
+    setCancellationAwarenessAction("confirm");
+    setCancellationAwarenessError(null);
+    setCancellationAwarenessSuccess(null);
+
+    try {
+      const statuses = await confirmCancellationAwareness(restriction.id);
+      setCancellationAwareness(statuses);
+      setCancellationAwarenessSuccess(t.cancellationAwarenessConfirmSuccess);
+      try {
+        await refreshCancellationAwareness(restriction.id);
+      } catch (error) {
+        setCancellationAwarenessError(cancellationAwarenessErrorMessage(error));
+      }
+    } catch (error) {
+      setCancellationAwarenessError(cancellationAwarenessErrorMessage(error));
+    } finally {
+      setCancellationAwarenessAction(null);
+    }
+  }
+
+  async function handleMarkCancellationAwarenessUnobtainable(
+    signerId: string,
+    reason: string,
+  ) {
+    if (!restriction) return;
+
+    setCancellationAwarenessAction("override");
+    setCancellationAwarenessError(null);
+    setCancellationAwarenessSuccess(null);
+
+    try {
+      const statuses = await markCancellationAwarenessUnobtainable(
+        restriction.id,
+        signerId,
+        reason,
+      );
+      setCancellationAwareness(statuses);
+      setCancellationAwarenessSuccess(t.cancellationAwarenessOverrideSuccess);
+      try {
+        await refreshCancellationAwareness(restriction.id);
+      } catch (error) {
+        setCancellationAwarenessError(cancellationAwarenessErrorMessage(error));
+      }
+    } catch (error) {
+      setCancellationAwarenessError(cancellationAwarenessErrorMessage(error));
+    } finally {
+      setCancellationAwarenessAction(null);
+    }
+  }
+
   async function handleRequestChanges(comment: string): Promise<boolean> {
     if (!restriction) return false;
 
@@ -255,6 +369,16 @@ export function RestrictionDetailPage() {
     hasRequestedChanges,
     showReviewCommentCard,
   } = useRestrictionPermissions(restriction, currentUser);
+  const cancellationInProgress =
+    restriction?.status === "Closing" ||
+    restriction?.status === "CancellationApproved";
+  const awarenessComplete =
+    cancellationAwareness.length > 0 &&
+    cancellationAwareness.every((status) => status.status !== "Pending");
+  const availableCancellationStep =
+    cancellationStep === "takeOutOfForce" && !awarenessComplete
+      ? null
+      : cancellationStep;
 
   if (loading) {
     return (
@@ -300,6 +424,23 @@ export function RestrictionDetailPage() {
       )}
 
       <RestrictionDetails restriction={restriction} />
+      {(restriction.status === "Closing" ||
+        restriction.status === "CancellationApproved" ||
+        (restriction.status === "OutOfForce" &&
+          cancellationAwareness.length > 0)) && (
+        <CancellationAwarenessPanel
+          key={restriction.id}
+          statuses={cancellationAwareness}
+          currentUser={currentUser}
+          cancellationInProgress={Boolean(cancellationInProgress)}
+          loading={cancellationAwarenessLoading}
+          action={cancellationAwarenessAction}
+          error={cancellationAwarenessError}
+          success={cancellationAwarenessSuccess}
+          onConfirm={handleConfirmCancellationAwareness}
+          onOverride={handleMarkCancellationAwarenessUnobtainable}
+        />
+      )}
 
       <SignatureSection
         signatures={restriction.signatures}
@@ -345,7 +486,7 @@ export function RestrictionDetailPage() {
         canSignForImplementation={canSignForImplementation}
         signingForImplementation={signingForImplementation}
         onSignForImplementation={handleSignForImplementation}
-        cancellationStep={cancellationStep}
+        cancellationStep={availableCancellationStep}
         cancelling={cancelling}
         onCancellationStep={handleCancellationStep}
       />

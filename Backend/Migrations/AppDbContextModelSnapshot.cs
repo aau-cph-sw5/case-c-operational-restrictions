@@ -23,6 +23,48 @@ namespace Backend.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Backend.Models.Entities.CancellationAwarenessRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ImplementationSignerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ImplementationSignerName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OriginalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OriginalRestrictionId", "ImplementationSignerId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CancellationAwarenessRecords_Restriction_Signer");
+
+                    b.ToTable("CancellationAwarenessRecords");
+                });
+
             modelBuilder.Entity("Backend.Models.Entities.File", b =>
                 {
                     b.Property<Guid>("FileId")
@@ -471,6 +513,16 @@ namespace Backend.Migrations
                     b.HasIndex("RoleId");
 
                     b.ToTable("UserRoleAssignments");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.CancellationAwarenessRecord", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.OperationalRestriction", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalRestrictionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CancellationAwarenessRecords_Restriction");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.File", b =>

@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Claims;
 using System.Text;
 
 using Backend.Configuration;
@@ -9,6 +8,8 @@ using Backend.Models.DTOs;
 using Backend.Models.Entities;
 using Backend.Services;
 using Backend.Services.Auth;
+using Backend.Services.Email;
+using Backend.Services.Users;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -23,12 +24,12 @@ builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 builder.Services.AddScoped<IExampleService, ExampleService>();
 
-
 // Register Lifecycle services
 builder.Services.AddScoped<RestrictionLifecycleService>();
 builder.Services.AddScoped<IOperationalRestrictionService, OperationalRestrictionService>();
 builder.Services.AddScoped<IOperationalRestrictionRepository, OperationalRestrictionRepository>();
 builder.Services.AddScoped<IRestrictionTransitionEventRepository, RestrictionTransitionEventRepository>();
+builder.Services.AddScoped<ICancellationAwarenessRepository, CancellationAwarenessRepository>();
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 builder.Services.AddScoped<SignatureService>();
 builder.Services.AddScoped<SignatureCompletenessService>();
@@ -64,6 +65,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<INotificationDeliveryProcessor, NotificationDeliveryProcessor>();
 builder.Services.AddHostedService<NotificationDeliveryWorker>();
 
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
+builder.Services.Configure<InviteOptions>(builder.Configuration.GetSection(InviteOptions.SectionName));
+builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IEmailService, SmtpEmailService>();
+builder.Services.AddScoped<IUserInvitationService, UserInvitationService>();
+
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
 if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey))
 {
@@ -80,7 +87,7 @@ builder.Services
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
-            RoleClaimType = ClaimTypes.Role,
+            RoleClaimType = JwtService.RoleClaimType,
             ValidateIssuer = true,
             ValidIssuer = jwtOptions.Issuer,
             ValidateAudience = true,
