@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 
 using Backend.Controllers;
@@ -33,6 +34,35 @@ public class RestrictionEventBroadcasterTests
 
         cts.Cancel();
         await enumerator.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PublishDeliversEventToAllActiveSubscribers()
+    {
+        const int subscriberCount = 3;
+        var broadcaster = new RestrictionEventBroadcaster();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var expected = new RestrictionEventDto("updated", Guid.NewGuid(), DateTime.UtcNow);
+
+        var enumerators = Enumerable.Range(0, subscriberCount)
+            .Select(_ => broadcaster.SubscribeAsync(cts.Token).GetAsyncEnumerator(cts.Token))
+            .ToList();
+        var moveNextTasks = enumerators
+            .Select(enumerator => enumerator.MoveNextAsync().AsTask())
+            .ToList();
+
+        broadcaster.Publish(expected);
+
+        var results = await Task.WhenAll(moveNextTasks);
+
+        Assert.All(results, Assert.True);
+        Assert.All(enumerators, enumerator => Assert.Equal(expected, enumerator.Current));
+
+        cts.Cancel();
+        foreach (var enumerator in enumerators)
+        {
+            await enumerator.DisposeAsync();
+        }
     }
 
     [Fact]
@@ -132,7 +162,7 @@ public class RestrictionEventBroadcasterTests
     public async Task StreamEventsWritesSseHeadersAndPublishedEvent()
     {
         var dbContext = TestDatabase.CreateSeededContext();
-        var broadcaster = new RestrictionEventBroadcaster();
+        var broadcaster = new FakeSignalingRestrictionEventBroadcaster();
         var logger = new LoggerFactory().CreateLogger<RestrictionsController>();
         var lifecycle = new RestrictionLifecycleService(Array.Empty<IRestrictionGuard>());
         var restrictionService = new OperationalRestrictionService(
@@ -155,11 +185,11 @@ public class RestrictionEventBroadcasterTests
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var streamTask = controller.StreamEvents(cts.Token);
 
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await broadcaster.Subscribed.Task.WaitAsync(cts.Token);
         var restrictionId = Guid.NewGuid();
         broadcaster.Publish(new RestrictionEventDto("created", restrictionId, DateTime.UtcNow));
 
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await broadcaster.FirstEventProcessed.Task.WaitAsync(cts.Token);
         cts.Cancel();
         await streamTask;
 
@@ -168,5 +198,40 @@ public class RestrictionEventBroadcasterTests
         Assert.Contains(": connected", bodyText);
         Assert.Contains("event: restriction-updated", bodyText);
         Assert.Contains(restrictionId.ToString(), bodyText);
+    }
+
+
+    private sealed class FakeSignalingRestrictionEventBroadcaster : IRestrictionEventBroadcaster
+    {
+        private readonly RestrictionEventBroadcaster _innerBroadcaster = new();
+
+        public TaskCompletionSource Subscribed { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+
+        public TaskCompletionSource FirstEventProcessed { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Publish(RestrictionEventDto restrictionEvent) =>
+            _innerBroadcaster.Publish(restrictionEvent);
+
+        public async IAsyncEnumerable<RestrictionEventDto> SubscribeAsync(
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await using var enumerator = _innerBroadcaster
+                .SubscribeAsync(cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+
+            // The inner iterator registers the subscriber synchronously on the first MoveNextAsync call.
+            var moveNextTask = enumerator.MoveNextAsync();
+            Subscribed.TrySetResult();
+
+            while (await moveNextTask)
+            {
+                yield return enumerator.Current;
+                FirstEventProcessed.TrySetResult();
+                moveNextTask = enumerator.MoveNextAsync();
+            }
+        }
     }
 }
