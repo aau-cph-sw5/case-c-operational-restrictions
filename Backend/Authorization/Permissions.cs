@@ -11,4 +11,5 @@ public static class Permissions
     public const string OperationalRestrictionApprove = "OperationalRestriction:Approve";
     public const string OperationalRestrictionRequestChanges = "OperationalRestriction:RequestChanges";
     public const string OperationalRestrictionCancel = "OperationalRestriction:Cancel";
+    public const string UserInvite = "User:Invite";
 }

@@ -54,6 +54,8 @@ public class OperationalRestrictionServiceTests
         public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId) =>
             CreateSignature(operationalRestrictionId, signerUserId, "ControlroomSupervisor");
 
+        public bool HasRole(Guid userId, string roleName) => false;
+
         public List<Guid> GetAtWorkAndOffWorkUserIds() => new();
 
         public void DiscardUnpersistedSignature(Signature signature) => _signatures.Remove(signature);

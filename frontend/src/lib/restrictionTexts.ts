@@ -97,4 +97,32 @@ export const restrictionTexts = {
   takeOutOfForceConflict:
     "Restriktionen afventer ikke længere kontrolrummet. Genindlæs siden.",
   cancellationFailed: "Annulleringen mislykkedes. Prøv igen.",
+  cancellationAwarenessHeading: "Bekræftelse af annullering",
+  cancellationAwarenessPending: "Afventer bekræftelse",
+  cancellationAwarenessConfirmed: "Bekræftet",
+  cancellationAwarenessUnobtainable: "Bekræftelse kan ikke indhentes",
+  cancellationAwarenessNotTracked: "Historisk annullering — ikke registreret",
+  cancellationAwarenessSigner: "Implementeringsansvarlig",
+  cancellationAwarenessRecordedBy: "Registreret af",
+  cancellationAwarenessRecordedAt: "Registreret",
+  cancellationAwarenessReason: "Begrundelse",
+  cancellationAwarenessConfirm: "Bekræft kendskab til annulleringen",
+  cancellationAwarenessConfirming: "Registrerer bekræftelse...",
+  cancellationAwarenessOverriding: "Registrerer undtagelse...",
+  cancellationAwarenessOverride: "Markér bekræftelse som uopnåelig",
+  cancellationAwarenessOverrideReason:
+    "Begrundelse for, at bekræftelsen ikke kan indhentes",
+  cancellationAwarenessReasonRequired: "Skriv en begrundelse.",
+  cancellationAwarenessConfirmSuccess: "Din bekræftelse er registreret.",
+  cancellationAwarenessOverrideSuccess:
+    "Bekræftelsen er markeret som uopnåelig.",
+  cancellationAwarenessForbidden:
+    "Du har ikke tilladelse til at registrere denne handling.",
+  cancellationAwarenessConflict:
+    "Handlingen er ikke længere mulig for denne annullering. Genindlæs siden.",
+  cancellationAwarenessFailed:
+    "Bekræftelsen kunne ikke registreres. Prøv igen.",
+  cancellationAwarenessLoading: "Henter bekræftelsesstatus...",
+  cancellationAwarenessLoadFailed:
+    "Implementeringsansvarlig kunne ikke identificeres. Annulleringen kan ikke afsluttes.",
 } as const;

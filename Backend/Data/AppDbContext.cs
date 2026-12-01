@@ -15,6 +15,7 @@ public class AppDbContext : DbContext
 
     public DbSet<OperationalRestriction> OperationalRestrictions => Set<OperationalRestriction>();
     public DbSet<RestrictionTransitionEvent> RestrictionTransitionEvents => Set<RestrictionTransitionEvent>();
+    public DbSet<CancellationAwarenessRecord> CancellationAwarenessRecords => Set<CancellationAwarenessRecord>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Permission> Permissions => Set<Permission>();
     public DbSet<Role> Roles => Set<Role>();
@@ -30,6 +31,24 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<OperationalRestriction>()
             .HasKey(r => r.RestrictionId);
+
+        modelBuilder.Entity<CancellationAwarenessRecord>(entity =>
+        {
+            entity.HasKey(record => record.Id);
+            entity.HasIndex(record => new
+            {
+                record.OriginalRestrictionId,
+                record.ImplementationSignerId
+            })
+                .HasDatabaseName("IX_CancellationAwarenessRecords_Restriction_Signer")
+                .IsUnique();
+            entity.Property(record => record.Outcome).HasConversion<string>();
+            entity.HasOne<OperationalRestriction>()
+                .WithMany()
+                .HasForeignKey(record => record.OriginalRestrictionId)
+                .HasConstraintName("FK_CancellationAwarenessRecords_Restriction")
+                .OnDelete(DeleteBehavior.Restrict);
+        });
 
         modelBuilder.Entity<Permission>(builder =>
         {
@@ -165,5 +184,11 @@ public class AppDbContext : DbContext
 
         if (hasChangedEntries)
             throw new InvalidOperationException("Notification audit entries are append-only and cannot be changed or deleted.");
+
+        var hasChangedCancellationAwareness = ChangeTracker.Entries<CancellationAwarenessRecord>()
+            .Any(e => e.State is EntityState.Modified or EntityState.Deleted);
+
+        if (hasChangedCancellationAwareness)
+            throw new InvalidOperationException("Cancellation awareness records are append-only and cannot be changed or deleted.");
     }
 }

@@ -320,6 +320,99 @@ public class RestrictionsController : ApiControllerBase
             () => _operationalRestrictionService.ControlRoomCancellationAsync(id, CurrentUserId));
     }
 
+    /// <summary>
+    /// Returns the implementation signer's cancellation awareness status.
+    /// </summary>
+    [HttpGet("{id:guid}/cancellation-awareness")]
+    [RequiresPermission(Permissions.OperationalRestrictionRead)]
+    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> GetCancellationAwareness(Guid id)
+    {
+        try
+        {
+            return Ok(await _operationalRestrictionService.GetCancellationAwarenessAsync(id, CurrentUserId));
+        }
+        catch (OperationalRestrictionNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+    }
+
+    /// <summary>
+    /// Records cancellation awareness from the Control Room Supervisor who implemented the restriction.
+    /// </summary>
+    [HttpPost("{id:guid}/cancellation-awareness/confirm")]
+    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> ConfirmCancellationAwareness(Guid id)
+    {
+        try
+        {
+            return Ok(await _operationalRestrictionService.ConfirmCancellationAwarenessAsync(id, CurrentUserId));
+        }
+        catch (OperationalRestrictionNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (NotImplementationSignerException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
+        }
+        catch (OperationalRestrictionNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+    }
+
+    /// <summary>
+    /// Records why the implementation signer's cancellation awareness cannot be obtained.
+    /// </summary>
+    [HttpPost("{id:guid}/cancellation-awareness/unobtainable")]
+    [RequiresPermission(Permissions.OperationalRestrictionCancel)]
+    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> RecordCancellationAwarenessUnobtainable(
+        Guid id,
+        RecordCancellationAwarenessOverrideRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return BadRequest(new { error = "A reason is required to mark confirmation as unobtainable." });
+        }
+
+        try
+        {
+            return Ok(await _operationalRestrictionService.RecordCancellationAwarenessUnobtainableAsync(
+                id,
+                request.SignerId,
+                request.Reason,
+                CurrentUserId));
+        }
+        catch (OperationalRestrictionNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (NotDutyOperationsManagerException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
+        }
+        catch (NotImplementationSignerException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
+        }
+        catch (OperationalRestrictionNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+    }
+
     private async Task<IActionResult> RunCancellationStepAsync(
         Func<Task<OperationalRestrictionDto>> cancellationStep)
     {
@@ -338,7 +431,8 @@ public class RestrictionsController : ApiControllerBase
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
         }
-        catch (Exception exception) when (exception is OperationalRestrictionNotSignableException
+        catch (Exception exception) when (exception is CancellationAwarenessIncompleteException
+                                              or OperationalRestrictionNotSignableException
                                               or InvalidOperationException)
         {
             return Conflict(new { error = exception.Message });
