@@ -74,10 +74,7 @@ public class NotificationsControllerTests
         {
             ControllerContext = new ControllerContext
             {
-                HttpContext = new DefaultHttpContext
-                {
-                    User = principal
-                }
+                HttpContext = new DefaultHttpContext { User = principal }
             }
         };
     }
@@ -88,8 +85,7 @@ public class NotificationsControllerTests
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
         var createdAt = new DateTime(
-            2026, 10, 1, 0, 0, 0, DateTimeKind.Utc
-        );
+            2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
 
         var service = new StubNotificationService
         {
@@ -151,7 +147,6 @@ public class NotificationsControllerTests
     [Fact]
     public async Task MarkAsReadReturnsNoContentWhenSuccessful()
     {
-        // Arrange
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
 
@@ -162,10 +157,8 @@ public class NotificationsControllerTests
 
         var controller = CreateController(service, userId);
 
-        // Act
         var result = await controller.MarkAsRead(notificationId);
 
-        // Assert
         Assert.IsType<NoContentResult>(result);
         Assert.Equal(notificationId, service.ReceivedNotificationId);
         Assert.Equal(userId, service.ReceivedRecipientUserId);
@@ -174,7 +167,6 @@ public class NotificationsControllerTests
     [Fact]
     public async Task MarkAsReadReturnsNotFoundWhenNotificationDoesNotExist()
     {
-        // Arrange
         var userId = Guid.NewGuid();
         var notificationId = Guid.NewGuid();
 
@@ -185,10 +177,8 @@ public class NotificationsControllerTests
 
         var controller = CreateController(service, userId);
 
-        // Act
         var result = await controller.MarkAsRead(notificationId);
 
-        // Assert
         Assert.IsType<NotFoundResult>(result);
         Assert.Equal(notificationId, service.ReceivedNotificationId);
         Assert.Equal(userId, service.ReceivedRecipientUserId);

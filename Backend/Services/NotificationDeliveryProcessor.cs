@@ -1,3 +1,4 @@
+
 using Backend.Configuration;
 using Backend.Data;
 using Backend.Models.Entities;
@@ -12,11 +13,11 @@ namespace Backend.Services;
 // Sends deliveries that are due and records the result on each delivery row (ADR 0008).
 // Assumes a single backend instance; several instances would need row locking.
 public partial class NotificationDeliveryProcessor(
-  AppDbContext appDbContext,
-  IEnumerable<INotificationSender> notificationSenders,
-  IOptions<NotificationDeliveryOptions> options,
-  TimeProvider timeProvider,
-  ILogger<NotificationDeliveryProcessor> logger
+    AppDbContext appDbContext,
+    IEnumerable<INotificationSender> notificationSenders,
+    IOptions<NotificationDeliveryOptions> options,
+    TimeProvider timeProvider,
+    ILogger<NotificationDeliveryProcessor> logger
 ) : INotificationDeliveryProcessor
 {
     private readonly AppDbContext _appDbContext = appDbContext;
@@ -34,14 +35,14 @@ public partial class NotificationDeliveryProcessor(
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         var dueDeliveries = await _appDbContext.NotificationDeliveries
-          .Include(x => x.Notification)
-          .Where(x => (x.Status == DeliveryStatus.Pending || x.Status == DeliveryStatus.Failed)
-            && x.NextAttemptAt <= now
-            // A resolved notification's action is done, so it is not pushed any more.
-            && x.Notification.ResolvedAt == null)
-          .OrderBy(x => x.NextAttemptAt)
-          .Take(_options.BatchSize)
-          .ToListAsync(cancellationToken);
+            .Include(x => x.Notification)
+            .Where(x =>
+                (x.Status == DeliveryStatus.Pending || x.Status == DeliveryStatus.Failed)
+                && x.NextAttemptAt <= now
+                && x.Notification.ResolvedAt == null)
+            .OrderBy(x => x.NextAttemptAt)
+            .Take(_options.BatchSize)
+            .ToListAsync(cancellationToken);
 
         foreach (var delivery in dueDeliveries)
         {
@@ -54,7 +55,9 @@ public partial class NotificationDeliveryProcessor(
         return dueDeliveries.Count;
     }
 
-    private async Task<NotificationSendResult> SendAsync(NotificationDelivery delivery, CancellationToken cancellationToken)
+    private async Task<NotificationSendResult> SendAsync(
+        NotificationDelivery delivery,
+        CancellationToken cancellationToken)
     {
         if (_sender == null)
             return NotificationSendResult.Undeliverable("No notification sender is configured.");
@@ -71,7 +74,10 @@ public partial class NotificationDeliveryProcessor(
         }
     }
 
-    private void ApplyResult(NotificationDelivery delivery, NotificationSendResult result, DateTime now)
+    private void ApplyResult(
+        NotificationDelivery delivery,
+        NotificationSendResult result,
+        DateTime now)
     {
         delivery.AttemptCount++;
 
@@ -87,7 +93,8 @@ public partial class NotificationDeliveryProcessor(
 
         delivery.LastError = result.Error;
 
-        if (result.Status == DeliveryStatus.Failed && delivery.AttemptCount < _options.MaxAttempts)
+        if (result.Status == DeliveryStatus.Failed &&
+            delivery.AttemptCount < _options.MaxAttempts)
         {
             delivery.Status = DeliveryStatus.Failed;
             delivery.NextAttemptAt = now + GetRetryDelay(delivery.AttemptCount);
@@ -98,11 +105,18 @@ public partial class NotificationDeliveryProcessor(
         delivery.Status = DeliveryStatus.Undeliverable;
         delivery.NextAttemptAt = null;
         AddAuditEntry(delivery, NotificationAuditEventType.Undeliverable, now);
-        Log.Undeliverable(_logger, delivery.Id, delivery.AttemptCount, delivery.LastError);
+        Log.Undeliverable(
+            _logger,
+            delivery.Id,
+            delivery.AttemptCount,
+            delivery.LastError);
     }
 
     // Adds an append-only audit entry (C-021); saved with the delivery result in ProcessDueDeliveriesAsync.
-    private void AddAuditEntry(NotificationDelivery delivery, NotificationAuditEventType eventType, DateTime occurredAt)
+    private void AddAuditEntry(
+        NotificationDelivery delivery,
+        NotificationAuditEventType eventType,
+        DateTime occurredAt)
     {
         _appDbContext.Add(new NotificationAuditEntry
         {
@@ -118,16 +132,28 @@ public partial class NotificationDeliveryProcessor(
 
     private static partial class Log
     {
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Sending notification delivery {DeliveryId} threw")]
-        public static partial void SendThrew(ILogger logger, Exception exception, Guid deliveryId);
+        [LoggerMessage(
+            Level = LogLevel.Warning,
+            Message = "Sending notification delivery {DeliveryId} threw")]
+        public static partial void SendThrew(
+            ILogger logger,
+            Exception exception,
+            Guid deliveryId);
 
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Notification delivery {DeliveryId} is undeliverable after {AttemptCount} attempts: {Error}")]
-        public static partial void Undeliverable(ILogger logger, Guid deliveryId, int attemptCount, string? error);
+        [LoggerMessage(
+            Level = LogLevel.Warning,
+            Message = "Notification delivery {DeliveryId} is undeliverable after {AttemptCount} attempts: {Error}")]
+        public static partial void Undeliverable(
+            ILogger logger,
+            Guid deliveryId,
+            int attemptCount,
+            string? error);
     }
 
     private TimeSpan GetRetryDelay(int attemptCount)
     {
         var delaySeconds = _options.BaseRetryDelaySeconds * Math.Pow(2, attemptCount - 1);
-        return TimeSpan.FromSeconds(Math.Min(delaySeconds, _options.MaxRetryDelaySeconds));
+        return TimeSpan.FromSeconds(
+            Math.Min(delaySeconds, _options.MaxRetryDelaySeconds));
     }
 }

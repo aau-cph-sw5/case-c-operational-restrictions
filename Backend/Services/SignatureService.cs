@@ -1,3 +1,4 @@
+
 using Backend.Authorization;
 using Backend.Data;
 using Backend.Exceptions;
@@ -9,13 +10,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Backend.Services;
 
-public class SignatureService(
-    AppDbContext appDbContext
-) : ISignatureService
+public class SignatureService(AppDbContext appDbContext) : ISignatureService
 {
     private readonly AppDbContext _appDbContext = appDbContext;
+
     //Midlertidigt mens der ikke er database
     private static readonly List<RequiresSignature> _requiredSignatures = [];
+
     //Midlertidigt mens der ikke er database
     private static readonly List<Signature> _signatures = [];
 
@@ -27,7 +28,6 @@ public class SignatureService(
 
         return _requiredSignatures[Random.Shared.Next(_requiredSignatures.Count)].Id;
     }
-
 
     // The users who must read and sign a restriction when it becomes active:
     // everyone at work or off work at that moment (i.e. not on holiday).
@@ -59,7 +59,6 @@ public class SignatureService(
         return createdSignatures;
     }
 
-
     public RequiresSignature GetRequiresSignatureById(Guid requiresSignatureId)
     {
         //her skal de hentes fra db i fremtiden
@@ -78,7 +77,6 @@ public class SignatureService(
             .Where(required => required.OperationalRestrictionId == operationalRestrictionId)
             .ToList();
     }
-
 
     /// <summary>
     /// Creates an immutable signature for the given required signature.
@@ -104,12 +102,12 @@ public class SignatureService(
             SigneeRole = string.Join(", ", GetRoleNames(signerUserId)),
             SignedAt = DateTime.UtcNow
         };
+
         //Dette skal smides i databasen selvfølgelig uden de virtuelle fields
         _signatures.Add(signature);
 
         //dette skal opdateres i databasen
         requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
-
 
         return signature;
     }
@@ -135,6 +133,7 @@ public class SignatureService(
             SigneeId = signerUserId,
             RequiresSignatureStatus = RequiresSignatureStatus.PendingSignature
         };
+
         _requiredSignatures.Add(requiredSignature);
 
         var signature = new Signature
@@ -146,6 +145,7 @@ public class SignatureService(
             SigneeRole = RoleNames.Originator,
             SignedAt = DateTime.UtcNow
         };
+
         _signatures.Add(signature);
         requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
 
@@ -202,7 +202,6 @@ public class SignatureService(
     /// Only a user with the ControlroomSupervisor role may sign, and each restriction.
     /// Can only be signed once.
     /// </summary>
-
     public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId)
     {
         var signer = _appDbContext.Users.SingleOrDefault(user => user.Id == signerUserId);
@@ -289,7 +288,6 @@ public class SignatureService(
         return signature;
     }
 
-
     // The signer's current role names, resolved from the database so the
     // recorded label matches the data-driven role assignments.
     private List<string> GetRoleNames(Guid userId)
@@ -320,8 +318,6 @@ public class SignatureService(
         }
     }
 
-
-
     public void InvalidateRequiredSignatures(Guid operationalRestrictionId)
     {
         //I fremtiden skal den hente alle RequiredSignatures fra OperationalId i db, som skal invalideres
@@ -330,7 +326,6 @@ public class SignatureService(
             requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.Invalid;
         }
     }
-
 
     public bool IsSignatureValid(Guid signatureId)
     {

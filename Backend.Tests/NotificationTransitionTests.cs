@@ -1,3 +1,4 @@
+
 using System.Text.Json;
 
 using Backend.Authorization;
@@ -25,6 +26,7 @@ public class NotificationTransitionTests : IDisposable
     public NotificationTransitionTests()
     {
         _db = TestDatabase.CreateSeededContext();
+
         var signatureService = new SignatureService(_db);
 
         var lifecycle = new RestrictionLifecycleService(
@@ -146,7 +148,10 @@ public class NotificationTransitionTests : IDisposable
         await _restrictionService.SubmitForApprovalAsync(
             restriction.RestrictionId, restriction.OriginatorUserId);
 
-        var notificationIds = await _db.Notifications.Select(n => n.Id).ToListAsync(TestContext.Current.CancellationToken);
+        var notificationIds = await _db.Notifications
+            .Select(n => n.Id)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
         var createdAudits = await _db.NotificationAuditEntries
             .Where(a => a.EventType == NotificationAuditEventType.Created)
             .Select(a => a.NotificationId)

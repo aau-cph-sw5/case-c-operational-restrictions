@@ -1,3 +1,4 @@
+
 using System.Security.Claims;
 
 using Backend.Authorization;
@@ -27,7 +28,10 @@ public class RestrictionSigningTests
     public RestrictionSigningTests()
     {
         _dbContext = TestDatabase.CreateSeededContext();
+
         _signatureService = new SignatureService(_dbContext);
+        var realNotificationService = new NotificationService(_dbContext, _signatureService);
+
         _logger = new LoggerFactory().CreateLogger<RestrictionsController>();
 
         var lifecycle = new RestrictionLifecycleService(
@@ -49,7 +53,8 @@ public class RestrictionSigningTests
             new OperationalRestrictionRepository(_dbContext),
             new RestrictionTransitionEventRepository(_dbContext),
             new UnitOfWork(_dbContext),
-            _signatureService);
+            _signatureService,
+            realNotificationService);
     }
 
     [Fact]
@@ -66,7 +71,6 @@ public class RestrictionSigningTests
             .AsNoTracking()
             .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
 
-        // The original version remains Draft, while a new version is created in PendingDutyOperationsManagerApproval
         var latestVersion = await _dbContext.OperationalRestrictions
             .AsNoTracking()
             .OrderByDescending(r => r.Version)
@@ -147,6 +151,7 @@ public class RestrictionSigningTests
             RestrictionDescription = description,
             CancellationDescription = "Cancellation"
         };
+
         _dbContext.OperationalRestrictions.Add(restriction);
         await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
 
@@ -159,6 +164,7 @@ public class RestrictionSigningTests
         var persisted = await _dbContext.OperationalRestrictions
             .AsNoTracking()
             .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
+
         Assert.Equal(RestrictionState.Draft, persisted.State);
     }
 
@@ -180,17 +186,19 @@ public class RestrictionSigningTests
             RestrictionDescription = "Test restriction",
             CancellationDescription = "Cancellation"
         };
+
         _dbContext.OperationalRestrictions.Add(restriction);
         await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var controller = CreateController(restriction.OriginatorUserId);
-
         var actionResult = await controller.Sign(restriction.RestrictionId);
 
         Assert.IsType<OkObjectResult>(actionResult);
+
         var persisted = await _dbContext.OperationalRestrictions
             .AsNoTracking()
             .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
+
         Assert.Equal(RestrictionState.Draft, persisted.State);
     }
 
@@ -205,6 +213,7 @@ public class RestrictionSigningTests
         var signature = Assert.IsType<SignatureDto>(result.Value);
 
         var dto = await _restrictionService.GetByIdAsync(restriction.RestrictionId, restriction.OriginatorUserId);
+
         Assert.NotNull(dto.OriginatorSignature);
         Assert.Equal(signature.OperationalRestrictionId, dto.OriginatorSignature.OperationalRestrictionId);
         Assert.Equal(restriction.OriginatorUserId, dto.OriginatorSignature.SigneeId);
@@ -223,6 +232,7 @@ public class RestrictionSigningTests
 
         var secondSign = await controller.Sign(restriction.RestrictionId);
         var conflict = Assert.IsType<ConflictObjectResult>(secondSign);
+
         Assert.Equal(StatusCodes.Status409Conflict, conflict.StatusCode);
     }
 
@@ -246,6 +256,7 @@ public class RestrictionSigningTests
 
         _dbContext.OperationalRestrictions.Add(restriction);
         await _dbContext.SaveChangesAsync();
+
         return restriction;
     }
 
