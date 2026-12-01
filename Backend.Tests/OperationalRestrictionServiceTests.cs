@@ -57,7 +57,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             Reference: "REF-99",
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: DateTime.UtcNow.AddDays(2),
@@ -69,13 +69,13 @@ public class OperationalRestrictionCreationTests
         var created = await _service.CreateRestrictionAsync(request);
 
         var stored = await _appDbContext.OperationalRestrictions.AsNoTracking().SingleAsync(x => x.RestrictionId == created.Id, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Equal("SporafspÃ¦rring M3", stored.Title);
+        Assert.Equal("Sporafspærring M3", stored.Title);
         Assert.Equal("REF-99", stored.Reference);
         Assert.Equal("Situation details", stored.SituationDescription);
         Assert.Equal("Restriction details", stored.RestrictionDescription);
         Assert.Equal("Cancellation details", stored.CancellationDescription);
 
-        Assert.Equal("SporafspÃ¦rring M3", created.Title);
+        Assert.Equal("Sporafspærring M3", created.Title);
         Assert.Equal("REF-99", created.Reference);
         Assert.Equal("Situation details", created.SituationDescription);
         Assert.Equal("Restriction details", created.RestrictionDescription);
