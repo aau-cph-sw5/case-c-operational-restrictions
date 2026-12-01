@@ -87,7 +87,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: null,
             SituationDescription: "Situation details",
@@ -107,7 +107,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             StartDate: DateTime.UtcNow.AddDays(2),
             EndDate: DateTime.UtcNow.AddDays(1),
             SituationDescription: "Situation details",
@@ -124,7 +124,7 @@ public class OperationalRestrictionCreationTests
         var date = DateTime.UtcNow.AddDays(1);
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             StartDate: date,
             EndDate: date,
             SituationDescription: "Situation details",
@@ -140,7 +140,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             StartDate: null,
             SituationDescription: "Situation details",
             RestrictionDescription: "Restriction details",
@@ -183,7 +183,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             StartDate: DateTime.UtcNow.AddDays(1),
             SituationDescription: situation,
             RestrictionDescription: restriction,
@@ -198,7 +198,7 @@ public class OperationalRestrictionCreationTests
     {
         var request = new CreateRestrictionRequest(
             CreatedBy: DbSeeder.AnnaId,
-            Title: "SporafspÃ¦rring M3",
+            Title: "Sporafspærring M3",
             Reference: null,
             StartDate: DateTime.UtcNow.AddDays(1),
             EndDate: DateTime.UtcNow.AddDays(2),
