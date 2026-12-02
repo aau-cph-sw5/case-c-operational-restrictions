@@ -15,14 +15,12 @@ import type {
   RestrictionDto,
   SignatureDto,
   SignatureStatusDto,
-  CancellationAwarenessStatusDto,
 } from "../types/restrictionDto";
 import { getStoredToken } from "./tokenStorage";
 import { getAuthHeaders } from "./authApi";
 import type {
   SigningStatusDto,
 } from "../types/signingStatusDto";
-
 
 
 // 400 Bad Request so the UI can show every server message.
@@ -337,106 +335,7 @@ export async function signCancellation(id: string): Promise<RestrictionDto> {
   return postRestrictionAction(id, "cancel/sign");
 }
 
-function toCancellationAwarenessStatus(
-  raw: Record<string, unknown>,
-): CancellationAwarenessStatusDto {
-  const status = String(raw.status ?? "Pending");
-  if (
-    status !== "Pending" &&
-    status !== "Confirmed" &&
-    status !== "Unobtainable" &&
-    status !== "NotTracked"
-  ) {
-    throw new Error(
-      "The server returned an invalid cancellation awareness status.",
-    );
-  }
-
-  return {
-    signerId: String(raw.signerId ?? ""),
-    signerName: String(raw.signerName ?? ""),
-    status,
-    reason: typeof raw.reason === "string" ? raw.reason : null,
-    recordedByUserId:
-      typeof raw.recordedByUserId === "string" ? raw.recordedByUserId : null,
-    recordedByName:
-      typeof raw.recordedByName === "string" ? raw.recordedByName : null,
-    recordedAt: typeof raw.recordedAt === "string" ? raw.recordedAt : null,
-  };
-}
-
-async function readCancellationAwarenessResponse(
-  response: Response,
-): Promise<CancellationAwarenessStatusDto[]> {
-  const body: unknown = await response.json();
-  if (!Array.isArray(body)) {
-    throw new Error("The server returned invalid cancellation awareness data.");
-  }
-
-  return body.map((entry) => {
-    if (entry === null || typeof entry !== "object") {
-      throw new Error(
-        "The server returned an invalid cancellation awareness record.",
-      );
-    }
-
-    return toCancellationAwarenessStatus(entry as Record<string, unknown>);
-  });
-}
-
-export async function getCancellationAwareness(
-  id: string,
-): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await apiFetch(
-    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness`,
-    { headers: getAuthHeaders() },
-  );
-
-if (!response.ok) {
-  throw await readApiError(response);
-}
-
-  return readCancellationAwarenessResponse(response);
-}
-
-export async function confirmCancellationAwareness(
-  id: string,
-): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await apiFetch(
-    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/confirm`,
-    { method: "POST", headers: getAuthHeaders() },
-  );
-
-if (!response.ok) {
-  throw await readApiError(response);
-}
-
-  return readCancellationAwarenessResponse(response);
-}
-
-export async function markCancellationAwarenessUnobtainable(
-  id: string,
-  signerId: string,
-  reason: string,
-): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await apiFetch(
-    `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/unobtainable`,
-    {
-      method: "POST",
-      headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ signerId, reason }),
-    },
-  );
-
-  if (!response.ok) {
-  throw await readApiError(response);
-}
-
-  return readCancellationAwarenessResponse(response);
-}
-
 // MET-C-026: retrieve the server-side signing status after a connection failure.
-
 
 export async function getSigningStatus(
   id: string,
