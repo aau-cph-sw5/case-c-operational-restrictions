@@ -41,6 +41,7 @@ import {
   startCancellation,
 } from "../services/restrictionApi";
 
+
 const cancellationSteps: Record<
   CancellationStep,
   { request: (id: string) => Promise<RestrictionDto>; successText: string }
@@ -148,47 +149,81 @@ export function RestrictionDetailPage() {
     )?.successMessage;
 
   async function handleSign() {
-    if (!restriction) return;
+  if (!restriction) return;
 
-    setSigning(true);
-    setSignError(null);
+  setSigning(true);
+  setSignError(null);
 
-    try {
-      // The response may or may not carry the updated restriction; if not,
-      // re-fetch this one restriction so the signature block is shown.
-      const updated =
-        (await signRestriction(restriction.id)) ??
-        (await getRestrictionById(restriction.id));
+  const restrictionId = restriction.id;
+
+  try {
+    const updated =
+      await signRestriction(restrictionId);
+
+    if (updated) {
       setRestriction(updated);
-    } catch (error) {
-      // State stays Draft; the restriction in memory is left untouched.
-      setSignError(signErrorMessage(error));
-    } finally {
-      setSigning(false);
+    } else {
+      try {
+        const latestRestriction =
+          await getRestrictionById(restrictionId);
+
+        setRestriction(latestRestriction);
+      } catch {
+        setSignError(
+          "Signeringen er gennemført, men " +
+          "restriktionen kunne ikke opdateres. " +
+          "Genindlæs siden, når forbindelsen er gendannet.",
+        );
+      }
     }
+  } catch (error) {
+    setSignError(signErrorMessage(error));
+  } finally {
+    setSigning(false);
   }
+}
 
+  
   async function handleSignForImplementation() {
-    if (!restriction) return;
+  if (!restriction) return;
 
-    setSigningForImplementation(true);
-    setSignForImplementationError(null);
-    setSignForImplementationSuccess(false);
+  setSigningForImplementation(true);
+  setSignForImplementationError(null);
+  setSignForImplementationSuccess(false);
+
+  const restrictionId = restriction.id;
+
+  try {
+    // First, let the backend commit the signature.
+    await signForImplementation(restrictionId);
+
+    // The server confirmed the signing request.
+    setSignForImplementationSuccess(true);
 
     try {
-      const signature = await signForImplementation(restriction.id);
-      setRestriction({
-        ...restriction,
-        status: "Active",
-        signatures: [...restriction.signatures, signature],
-      });
-      setSignForImplementationSuccess(true);
-    } catch (error) {
-      setSignForImplementationError(signForImplementationErrorMessage(error));
-    } finally {
-      setSigningForImplementation(false);
+      // MET-C-026: retrieve the actual latest restriction instead of constructing it locally.
+
+      const updatedRestriction =
+        await getRestrictionById(restrictionId);
+
+      setRestriction(updatedRestriction);
+    } catch {
+      // Signing succeeded, but refreshing failed.
+      setSignForImplementationError(
+        "Signeringen er gennemført, men " +
+        "restriktionen kunne ikke opdateres. " +
+        "Genindlæs siden, når forbindelsen er gendannet.",
+      );
     }
+  } catch (error) {
+    setSignForImplementationError(
+      signForImplementationErrorMessage(error),
+    );
+  } finally {
+    setSigningForImplementation(false);
   }
+}
+
 
   async function handleApprove() {
     if (!restriction) return;
