@@ -7,7 +7,10 @@ import type {
   CreateRestrictionRequest,
   RestrictionDto as CreatedRestrictionDto,
 } from "../types/restriction";
-import type { RestrictionApiError } from "../types/restrictionApiError";
+import {
+  apiFetch,
+  readApiError,
+} from "./apiFetch";
 import type {
   RestrictionDto,
   CancellationAwarenessStatusDto,
@@ -16,6 +19,10 @@ import type {
 } from "../types/restrictionDto";
 import { getStoredToken } from "./tokenStorage";
 import { getAuthHeaders } from "./authApi";
+import type {
+  SigningStatusDto,
+} from "../types/signingStatusDto";
+
 
 // 400 Bad Request so the UI can show every server message.
 export class RestrictionValidationError extends Error {
@@ -44,9 +51,7 @@ async function readValidationMessages(response: Response): Promise<string[]> {
   return ["The server rejected the restriction as invalid."];
 }
 
-function createApiError(status: number, message: string): RestrictionApiError {
-  return Object.assign(new Error(message), { status });
-}
+
 
 // Backend enum order for UserRole (Originator, Dom, Operator).
 const numericRoles = ["Originator", "Dom", "Operator"];
@@ -116,7 +121,7 @@ export async function createRestriction(
   token?: string,
 ): Promise<CreatedRestrictionDto> {
   const authToken = token ?? getStoredToken();
-  const response = await fetch("/api/restrictions", {
+  const response = await apiFetch("/api/restrictions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -139,38 +144,58 @@ export async function createRestriction(
 }
 
 // GET /api/restrictions/{id}
-export async function getRestrictionById(id: string): Promise<RestrictionDto> {
-  const response = await fetch(`/api/restrictions/${encodeURIComponent(id)}`, {
-    headers: getAuthHeaders(),
-  });
+export async function getRestrictionById(
+  id: string,
+  signal?: AbortSignal,
+): Promise<RestrictionDto> {
+  const response = await apiFetch(
+    `/api/restrictions/${id}`,
+    {
+      headers: getAuthHeaders(),
+      signal,
+    },
+  );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   return toRestriction(await response.json());
 }
 
-export async function getRestrictions(): Promise<RestrictionDto[]> {
-  const response = await fetch("/api/restrictions", {
+export async function getRestrictions(
+  signal?: AbortSignal,
+): Promise<RestrictionDto[]> {
+  const response = await apiFetch("/api/restrictions", {
     headers: getAuthHeaders(),
+    signal,
   });
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   const rawRestrictions: unknown = await response.json();
+
   if (!Array.isArray(rawRestrictions)) {
-    throw new Error("The server returned an invalid restrictions list.");
+    throw new Error(
+      "The server returned an invalid restrictions list.",
+    );
   }
 
   return rawRestrictions.map((restriction) => {
-    if (restriction === null || typeof restriction !== "object") {
-      throw new Error("The server returned an invalid restriction.");
+    if (
+      restriction === null ||
+      typeof restriction !== "object"
+    ) {
+      throw new Error(
+        "The server returned an invalid restriction.",
+      );
     }
 
-    return toRestriction(restriction as Record<string, unknown>);
+    return toRestriction(
+      restriction as Record<string, unknown>,
+    );
   });
 }
 
@@ -181,7 +206,7 @@ export async function requestChanges(
   id: string,
   comment: string,
 ): Promise<RestrictionDto> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/request-changes`,
     {
       method: "POST",
@@ -190,9 +215,10 @@ export async function requestChanges(
     },
   );
 
-  if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
-  }
+
+ if (!response.ok) {
+  throw await readApiError(response);
+}
 
   return toRestriction(await response.json());
 }
@@ -200,14 +226,14 @@ export async function requestChanges(
 // POST /api/restrictions/{id}/approve
 // Returns the signed restriction after it advances to implementation approval.
 export async function approveRestriction(id: string): Promise<RestrictionDto> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/approve`,
     { method: "POST", headers: getAuthHeaders() },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
-  }
+  throw await readApiError(response);
+}
 
   return toRestriction(await response.json());
 }
@@ -218,14 +244,14 @@ export async function approveRestriction(id: string): Promise<RestrictionDto> {
 export async function signRestriction(
   id: string,
 ): Promise<RestrictionDto | null> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/sign`,
     { method: "POST", headers: getAuthHeaders() },
   );
 
-  if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
-  }
+ if (!response.ok) {
+  throw await readApiError(response);
+}
 
   try {
     const body: unknown = await response.json();
@@ -241,14 +267,14 @@ export async function signRestriction(
 
 // POST /api/restrictions/{id}/sign-for-implementation
 export async function signForImplementation(id: string): Promise<SignatureDto> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/sign-for-implementation`,
     { method: "POST", headers: getAuthHeaders() },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
-  }
+  throw await readApiError(response);
+}
 
   return toSignature((await response.json()) as Record<string, unknown>);
 }
@@ -256,20 +282,23 @@ export async function signForImplementation(id: string): Promise<SignatureDto> {
 // GET /api/Signature/restriction/{restrictionId}/status
 export async function getSignatureStatuses(
   restrictionId: string,
+  signal?: AbortSignal,
 ): Promise<SignatureStatusDto[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/Signature/restriction/${encodeURIComponent(restrictionId)}/status`,
     {
       headers: getAuthHeaders(),
+      signal,
     },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   return (await response.json()) as SignatureStatusDto[];
 }
+
 
 // POST to a cancellation step endpoint. Resolves with the updated
 // restriction; the backend state machine refuses out-of-sequence steps with 409.
@@ -277,14 +306,14 @@ async function postRestrictionAction(
   id: string,
   action: string,
 ): Promise<RestrictionDto> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/${action}`,
     { method: "POST", headers: getAuthHeaders() },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
-  }
+  throw await readApiError(response);
+}
 
   return toRestriction(await response.json());
 }
@@ -306,11 +335,11 @@ export async function approveCancellation(id: string): Promise<RestrictionDto> {
 export async function signCancellation(id: string): Promise<RestrictionDto> {
   return postRestrictionAction(id, "cancel/sign");
 }
-
 function toCancellationAwarenessStatus(
   raw: Record<string, unknown>,
 ): CancellationAwarenessStatusDto {
   const status = String(raw.status ?? "Pending");
+
   if (
     status !== "Pending" &&
     status !== "Confirmed" &&
@@ -339,6 +368,7 @@ async function readCancellationAwarenessResponse(
   response: Response,
 ): Promise<CancellationAwarenessStatusDto[]> {
   const body: unknown = await response.json();
+
   if (!Array.isArray(body)) {
     throw new Error("The server returned invalid cancellation awareness data.");
   }
@@ -357,13 +387,13 @@ async function readCancellationAwarenessResponse(
 export async function getCancellationAwareness(
   id: string,
 ): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness`,
     { headers: getAuthHeaders() },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   return readCancellationAwarenessResponse(response);
@@ -372,13 +402,13 @@ export async function getCancellationAwareness(
 export async function confirmCancellationAwareness(
   id: string,
 ): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/confirm`,
     { method: "POST", headers: getAuthHeaders() },
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   return readCancellationAwarenessResponse(response);
@@ -389,7 +419,7 @@ export async function markCancellationAwarenessUnobtainable(
   signerId: string,
   reason: string,
 ): Promise<CancellationAwarenessStatusDto[]> {
-  const response = await fetch(
+  const response = await apiFetch(
     `/api/restrictions/${encodeURIComponent(id)}/cancellation-awareness/unobtainable`,
     {
       method: "POST",
@@ -399,8 +429,48 @@ export async function markCancellationAwarenessUnobtainable(
   );
 
   if (!response.ok) {
-    throw createApiError(response.status, `HTTP ${response.status}`);
+    throw await readApiError(response);
   }
 
   return readCancellationAwarenessResponse(response);
+}
+
+// MET-C-026: retrieve the server-side signing status after a connection failure.
+export async function getSigningStatus(
+  id: string,
+  signal?: AbortSignal,
+): Promise<SigningStatusDto> {
+  const response = await apiFetch(
+    `/api/restrictions/${encodeURIComponent(id)}/signing-status`,
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await readApiError(response);
+  }
+
+  const body = await response.json();
+
+  if (
+    typeof body.requestedVersionId !== "string" ||
+    typeof body.isLatestVersion !== "boolean" ||
+    typeof body.latestVersionId !== "string" ||
+    typeof body.latestVersion !== "number" ||
+    !Array.isArray(body.mySignatures)
+  ) {
+    throw new Error("Invalid signing status response.");
+  }
+
+  return {
+    requestedVersionId: body.requestedVersionId,
+    isLatestVersion: body.isLatestVersion,
+    latestVersionId: body.latestVersionId,
+    latestVersion: body.latestVersion,
+    state: body.state,
+    mySignatures: body.mySignatures.map(toSignature),
+  };
 }

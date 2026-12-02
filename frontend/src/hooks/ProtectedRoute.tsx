@@ -1,34 +1,41 @@
+
 import { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { authService } from "../services/authService";
+import { RegisterProvider } from "../context/RegisterProvider";
+import type { UserDto } from "../types/userDto";
 
-function useIsAuthenticated(): boolean | null {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+export function ProtectedRoute() {
+  const [user, setUser] = useState<UserDto | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
 
-    authService
-      .isAuthenticated()
-      .then((result) => {
-        if (!cancelled) setIsAuthenticated(result);
+    authService.getCurrentUser()
+      .then((currentUser) => {
+        if (!cancelled) setUser(currentUser);
       })
-      .catch((error) => console.error("Session check failed", error));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
 
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return isAuthenticated;
-}
-
-export function ProtectedRoute() {
-  const isAuthenticated = useIsAuthenticated();
-
-  if (isAuthenticated === null) {
+  if (loading) {
     return <p className="container">Checking session...</p>;
   }
 
-  return isAuthenticated ? <Outlet /> : <Navigate to="/login" replace />;
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return (
+    <RegisterProvider userId={user.id}>
+      <Outlet />
+    </RegisterProvider>
+  );
 }

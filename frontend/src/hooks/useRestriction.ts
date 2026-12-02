@@ -1,5 +1,7 @@
+
 import { useEffect, useState } from "react";
 import { getRestrictionById } from "../services/restrictionApi";
+import { useRegister } from "../context/RegisterProvider";
 import type { RestrictionDto } from "../types/restrictionDto";
 
 export interface UseRestrictionResult {
@@ -10,7 +12,10 @@ export interface UseRestrictionResult {
 }
 
 export function useRestriction(id: string | undefined): UseRestrictionResult {
-  const [restriction, setRestriction] = useState<RestrictionDto | null>(null);
+  const register = useRegister();
+
+  const [restriction, setRestriction] =
+    useState<RestrictionDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
@@ -22,25 +27,57 @@ export function useRestriction(id: string | undefined): UseRestrictionResult {
       return;
     }
 
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+    if (register.loading) {
+      setLoading(true);
+      return;
+    }
 
-    getRestrictionById(id)
-      .then((loadedRestriction) => {
-        if (!cancelled) setRestriction(loadedRestriction);
-      })
-      .catch((fetchError: unknown) => {
-        if (!cancelled) setError(fetchError);
-      })
-      .finally(() => {
+    let cancelled = false;
+    const cachedRestriction = register.data?.details[id] ?? null;
+
+    async function loadRestriction() {
+      setLoading(true);
+      setError(null);
+
+      if (!navigator.onLine) {
+        setRestriction(cachedRestriction);
+        setError(
+          cachedRestriction
+            ? null
+            : new Error("Denne restriktion findes ikke i offline-cachen."),
+        );
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const result = await getRestrictionById(id);
+
+        if (!cancelled) {
+          setRestriction(result);
+          setError(null);
+        }
+      } catch (fetchError) {
+        if (!cancelled) {
+          if (cachedRestriction) {
+            setRestriction(cachedRestriction);
+            setError(null);
+          } else {
+            setRestriction(null);
+            setError(fetchError);
+          }
+        }
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    }
+
+    void loadRestriction();
 
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, register.data, register.loading]);
 
   return { restriction, loading, error, setRestriction };
 }

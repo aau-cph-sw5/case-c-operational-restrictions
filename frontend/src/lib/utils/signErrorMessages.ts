@@ -1,8 +1,58 @@
-import type { CancellationStep } from "@/hooks/useRestrictionPermissions.ts";
-import { restrictionTexts as t } from "@/lib/restrictionTexts.ts";
-import { isRestrictionApiError } from "@/types/restrictionApiError.ts";
+import type {
+  CancellationStep,
+} from "@/hooks/useRestrictionPermissions.ts";
+import {
+  restrictionTexts as t,
+} from "@/lib/restrictionTexts.ts";
+import {
+  isRestrictionApiError,
+  isStaleVersionError,
+} from "@/types/restrictionApiError.ts";
+import {
+  NetworkError,
+} from "@/services/apiFetch.ts";
 
-export function signErrorMessage(error: unknown): string {
+
+
+// MET-C-026: explain why an outdated restriction version cannot be signed.
+const staleVersionMessage =
+  "Driftsrestriktionen er blevet ændret. " +
+  "Læs den nyeste version, før du underskriver.";
+
+// MET-C-026: a lost response does not prove that the server rejected the signature.
+const unconfirmedSigningMessage =
+  "Signeringen kunne ikke bekræftes. " +
+  "Resultatet skal kontrolleres, når " +
+  "forbindelsen er gendannet.";
+
+function degradedSigningErrorMessage(
+  error: unknown,
+): string | undefined {
+  if (isStaleVersionError(error)) {
+    return staleVersionMessage;
+  }
+
+  if (
+    error instanceof NetworkError ||
+    (isRestrictionApiError(error) &&
+      error.status >= 500)
+  ) {
+    return unconfirmedSigningMessage;
+  }
+
+  return undefined;
+}
+
+export function signErrorMessage(
+  error: unknown,
+): string {
+  const degradedMessage =
+    degradedSigningErrorMessage(error);
+
+  if (degradedMessage) {
+    return degradedMessage;
+  }
+
   if (isRestrictionApiError(error)) {
     switch (error.status) {
       case 400:
@@ -17,12 +67,22 @@ export function signErrorMessage(error: unknown): string {
         return t.sessionExpired;
     }
   }
+
   return t.signFailed;
 }
 
-// Same status mapping as signErrorMessage, but for the control room
-// supervisor's sign-for-implementation endpoint.
-export function signForImplementationErrorMessage(error: unknown): string {
+// Same status mapping as signErrorMessage,
+// but for the control room supervisor's sign-for-implementation endpoint.
+export function signForImplementationErrorMessage(
+  error: unknown,
+): string {
+  const degradedMessage =
+    degradedSigningErrorMessage(error);
+
+  if (degradedMessage) {
+    return degradedMessage;
+  }
+
   if (isRestrictionApiError(error)) {
     switch (error.status) {
       case 403:
@@ -35,10 +95,20 @@ export function signForImplementationErrorMessage(error: unknown): string {
         return t.sessionExpired;
     }
   }
+
   return t.signFailed;
 }
 
-export function approveErrorMessage(error: unknown): string {
+export function approveErrorMessage(
+  error: unknown,
+): string {
+  const degradedMessage =
+    degradedSigningErrorMessage(error);
+
+  if (degradedMessage) {
+    return degradedMessage;
+  }
+
   if (isRestrictionApiError(error)) {
     switch (error.status) {
       case 401:
@@ -51,6 +121,7 @@ export function approveErrorMessage(error: unknown): string {
         return t.approveConflict;
     }
   }
+
   return t.approveFailed;
 }
 
@@ -76,6 +147,13 @@ export function cancellationErrorMessage(
   error: unknown,
   step: CancellationStep,
 ): string {
+  const degradedMessage =
+    degradedSigningErrorMessage(error);
+
+  if (degradedMessage) {
+    return degradedMessage;
+  }
+
   if (isRestrictionApiError(error)) {
     switch (error.status) {
       case 401:
@@ -88,6 +166,7 @@ export function cancellationErrorMessage(
         return cancellationErrorTexts[step].conflict;
     }
   }
+
   return t.cancellationFailed;
 }
 

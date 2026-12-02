@@ -1,4 +1,4 @@
-// Derives what the current user may see and do with a restriction, so pages don't compute permission flags inline.
+
 import { useMemo } from "react";
 import type { RestrictionDto } from "../types/restrictionDto";
 import type { UserDto } from "../types/userDto";
@@ -18,10 +18,10 @@ export interface RestrictionPermissions {
   showReviewCommentCard: boolean;
 }
 
-// The cancellation chain (C5.1-C5.3): the originator starts it on an Active
-// restriction, the DOM approves it, and the control room supervisor takes the
-// restriction out of force.
-export type CancellationStep = "start" | "approve" | "takeOutOfForce";
+export type CancellationStep =
+  | "start"
+  | "approve"
+  | "takeOutOfForce";
 
 export function useRestrictionPermissions(
   restriction: RestrictionDto | null,
@@ -57,7 +57,8 @@ export function useRestrictionPermissions(
       isDutyOperationsManager;
 
     const isAwaitingControlRoomSupervisorApproval =
-      restriction?.status === "PendingControlRoomSupervisorApproval";
+      restriction?.status ===
+      "PendingControlRoomSupervisorApproval";
 
     const isControlRoomSupervisor =
       currentUser !== null &&
@@ -69,6 +70,7 @@ export function useRestrictionPermissions(
       isControlRoomSupervisor;
 
     let cancellationStep: CancellationStep | null = null;
+
     if (restriction?.status === "Active" && isOriginator) {
       cancellationStep = "start";
     } else if (
@@ -89,9 +91,21 @@ export function useRestrictionPermissions(
         ? restriction.reviewDescription?.trim()
         : undefined;
 
-    const hasRequestedChanges = Boolean(reviewComment) && isOriginator;
+    const hasRequestedChanges =
+      Boolean(reviewComment) && isOriginator;
 
-    const showReviewCommentCard = Boolean(reviewComment) && !isOriginator;
+    const showReviewCommentCard =
+      Boolean(reviewComment) && !isOriginator;
+
+    console.log("SIGN PERMISSION CHECK:", {
+      restrictionId: restriction?.id,
+      status: restriction?.status,
+      originatorUserId: restriction?.originatorUserId,
+      currentUserId: currentUser?.id,
+      isDraft,
+      isOriginator,
+      canSign,
+    });
 
     return {
       isDraft,
