@@ -6,7 +6,7 @@ import { RestrictionDetailPage } from "../pages/RestrictionDetailPage";
 import { RegisterProvider } from "../context/RegisterProvider";
 import type { RestrictionApiError } from "../types/restrictionApiError";
 import type { RestrictionDto } from "../types/restrictionDto";
-import {NetworkError,} from "../services/apiFetch";
+import { NetworkError } from "../services/apiFetch";
 
 const mocks = vi.hoisted(() => ({
   getRestrictionById: vi.fn(),
@@ -104,93 +104,68 @@ describe("RestrictionDetailPage", () => {
   });
 
   it("explains why a stale version cannot be signed", async () => {
-  mocks.signRestriction.mockRejectedValue(
-    Object.assign(
-      new Error("Restriction version is outdated."),
-      {
+    mocks.signRestriction.mockRejectedValue(
+      Object.assign(new Error("Restriction version is outdated."), {
         status: 409,
         code: "STALE_VERSION",
         latestVersionId: "restriction-2",
-      },
-    ),
-  );
+      }),
+    );
 
-  renderPage();
+    renderPage();
 
-  await waitFor(() => {
-    expect(signButton()).toBeInTheDocument();
+    await waitFor(() => {
+      expect(signButton()).toBeInTheDocument();
+    });
+
+    fireEvent.click(signButton()!);
+
+    expect(
+      await screen.findByText(/Driftsrestriktionen er blevet ændret/i),
+    ).toBeInTheDocument();
+
+    expect(mocks.signRestriction).toHaveBeenCalledTimes(1);
+
+    expect(mocks.signRestriction).toHaveBeenCalledWith("restriction-1");
   });
 
-  fireEvent.click(signButton()!);
+  it("does not report success when signing is unconfirmed", async () => {
+    mocks.signRestriction.mockRejectedValue(new NetworkError());
 
-  expect(
-    await screen.findByText(
-      /Driftsrestriktionen er blevet ændret/i,
-    ),
-  ).toBeInTheDocument();
+    renderPage();
 
-  expect(
-    mocks.signRestriction,
-  ).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(signButton()).toBeInTheDocument();
+    });
 
-  expect(
-    mocks.signRestriction,
-  ).toHaveBeenCalledWith("restriction-1");
-});
+    fireEvent.click(signButton()!);
 
-it("does not report success when signing is unconfirmed", async () => {
-  mocks.signRestriction.mockRejectedValue(
-    new NetworkError(),
-  );
+    expect(
+      await screen.findByText(/Signeringen kunne ikke bekræftes/i),
+    ).toBeInTheDocument();
 
-  renderPage();
+    expect(mocks.signRestriction).toHaveBeenCalledTimes(1);
 
-  await waitFor(() => {
-    expect(signButton()).toBeInTheDocument();
+    expect(mocks.getRestrictionById).toHaveBeenCalledTimes(1);
   });
 
-  fireEvent.click(signButton()!);
+  it("reports an unconfirmed outcome after a server error", async () => {
+    mocks.signRestriction.mockRejectedValue(apiError(500));
 
-  expect(
-    await screen.findByText(
-      /Signeringen kunne ikke bekræftes/i,
-    ),
-  ).toBeInTheDocument();
+    renderPage();
 
-  expect(
-    mocks.signRestriction,
-  ).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(signButton()).toBeInTheDocument();
+    });
 
-  expect(
-    mocks.getRestrictionById,
-  ).toHaveBeenCalledTimes(1);
-});
+    fireEvent.click(signButton()!);
 
+    expect(
+      await screen.findByText(/Signeringen kunne ikke bekræftes/i),
+    ).toBeInTheDocument();
 
-it("reports an unconfirmed outcome after a server error", async () => {
-  mocks.signRestriction.mockRejectedValue(
-    apiError(500),
-  );
-
-  renderPage();
-
-  await waitFor(() => {
-    expect(signButton()).toBeInTheDocument();
+    expect(mocks.signRestriction).toHaveBeenCalledTimes(1);
   });
-
-  fireEvent.click(signButton()!);
-
-  expect(
-    await screen.findByText(
-      /Signeringen kunne ikke bekræftes/i,
-    ),
-  ).toBeInTheDocument();
-
-  expect(
-    mocks.signRestriction,
-  ).toHaveBeenCalledTimes(1);
-});
-
 
   it("fetches only the requested restriction by id", async () => {
     renderPage();
@@ -318,7 +293,7 @@ it("reports an unconfirmed outcome after a server error", async () => {
       ...originator,
       id: "someone-else",
     });
-        mocks.getRestrictionById.mockResolvedValue({
+    mocks.getRestrictionById.mockResolvedValue({
       ...draft,
       status: "ReturnedForChanges",
       reviewDescription: "Please add the affected track section.",
@@ -722,78 +697,65 @@ it("reports an unconfirmed outcome after a server error", async () => {
       expect(signForImplementationButton()).not.toBeInTheDocument();
     });
 
+    it("signs, then shows the server-confirmed Active state, signature and success alert", async () => {
+      const activeRestriction: RestrictionDto = {
+        ...awaitingSupervisor,
+        id: "restriction-2",
+        status: "Active",
+        signatures: [...awaitingSupervisor.signatures, supervisorSignature],
+      };
 
-it("signs, then shows the server-confirmed Active state, signature and success alert", async () => {
-  const activeRestriction: RestrictionDto = {
-    ...awaitingSupervisor,
-    id: "restriction-2",
-    status: "Active",
-    signatures: [
-      ...awaitingSupervisor.signatures,
-      supervisorSignature,
-    ],
-  };
+      mocks.getRestrictionById
+        .mockResolvedValueOnce(awaitingSupervisor)
+        .mockResolvedValueOnce(activeRestriction);
 
-  mocks.getRestrictionById
-    .mockResolvedValueOnce(awaitingSupervisor)
-    .mockResolvedValueOnce(activeRestriction);
+      let resolveSign: (value: unknown) => void = () => {};
 
-  let resolveSign: (value: unknown) => void = () => {};
+      mocks.signForImplementation.mockReturnValue(
+        new Promise((resolve) => {
+          resolveSign = resolve;
+        }),
+      );
 
-  mocks.signForImplementation.mockReturnValue(
-    new Promise((resolve) => {
-      resolveSign = resolve;
-    }),
-  );
+      renderPage();
+      await screen.findByText("restriction-1");
 
-  renderPage();
-  await screen.findByText("restriction-1");
+      fireEvent.click(signForImplementationButton()!);
 
-  fireEvent.click(signForImplementationButton()!);
+      const pending = await screen.findByRole("button", {
+        name: /underskriver/i,
+      });
 
-  const pending = await screen.findByRole("button", {
-    name: /underskriver/i,
-  });
+      expect(pending).toBeDisabled();
 
-  expect(pending).toBeDisabled();
+      expect(mocks.signForImplementation).toHaveBeenCalledWith("restriction-1");
 
-  expect(mocks.signForImplementation)
-    .toHaveBeenCalledWith("restriction-1");
+      resolveSign(supervisorSignature);
 
-  resolveSign(supervisorSignature);
+      await waitFor(() =>
+        expect(screen.getByTestId("status-badge")).toHaveTextContent("Aktiv"),
+      );
 
-  await waitFor(() =>
-    expect(
-      screen.getByTestId("status-badge"),
-    ).toHaveTextContent("Aktiv"),
-  );
+      expect(mocks.getRestrictionById).toHaveBeenCalledTimes(2);
 
-  expect(mocks.getRestrictionById)
-    .toHaveBeenCalledTimes(2);
+      expect(
+        screen.getByTestId("sign-for-implementation-success"),
+      ).toHaveTextContent(/nu aktiv/i);
 
-  expect(
-    screen.getByTestId("sign-for-implementation-success"),
-  ).toHaveTextContent(/nu aktiv/i);
+      const blocks = screen.getAllByTestId("signature-block");
 
-  const blocks = screen.getAllByTestId("signature-block");
+      expect(
+        blocks.some((block) =>
+          block.textContent?.includes("ControlroomSupervisor"),
+        ),
+      ).toBe(true);
 
-  expect(
-    blocks.some((block) =>
-      block.textContent?.includes("ControlroomSupervisor"),
-    ),
-  ).toBe(true);
+      expect(
+        blocks.some((block) => block.textContent?.includes("Sara Supervisor")),
+      ).toBe(true);
 
-  expect(
-    blocks.some((block) =>
-      block.textContent?.includes("Sara Supervisor"),
-    ),
-  ).toBe(true);
-
-  expect(signForImplementationButton())
-    .not.toBeInTheDocument();
-});
-
-
+      expect(signForImplementationButton()).not.toBeInTheDocument();
+    });
 
     it.each([
       [403, /kun en kontrolrumschef/i],

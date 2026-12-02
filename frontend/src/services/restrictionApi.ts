@@ -7,10 +7,7 @@ import type {
   CreateRestrictionRequest,
   RestrictionDto as CreatedRestrictionDto,
 } from "../types/restriction";
-import {
-  apiFetch,
-  readApiError,
-} from "./apiFetch";
+import { apiFetch, readApiError } from "./apiFetch";
 import type {
   RestrictionDto,
   CancellationAwarenessStatusDto,
@@ -19,10 +16,7 @@ import type {
 } from "../types/restrictionDto";
 import { getStoredToken } from "./tokenStorage";
 import { getAuthHeaders } from "./authApi";
-import type {
-  SigningStatusDto,
-} from "../types/signingStatusDto";
-
+import type { SigningStatusDto } from "../types/signingStatusDto";
 
 // 400 Bad Request so the UI can show every server message.
 export class RestrictionValidationError extends Error {
@@ -50,8 +44,6 @@ async function readValidationMessages(response: Response): Promise<string[]> {
   }
   return ["The server rejected the restriction as invalid."];
 }
-
-
 
 // Backend enum order for UserRole (Originator, Dom, Operator).
 const numericRoles = ["Originator", "Dom", "Operator"];
@@ -148,13 +140,10 @@ export async function getRestrictionById(
   id: string,
   signal?: AbortSignal,
 ): Promise<RestrictionDto> {
-  const response = await apiFetch(
-    `/api/restrictions/${id}`,
-    {
-      headers: getAuthHeaders(),
-      signal,
-    },
-  );
+  const response = await apiFetch(`/api/restrictions/${id}`, {
+    headers: getAuthHeaders(),
+    signal,
+  });
 
   if (!response.ok) {
     throw await readApiError(response);
@@ -178,24 +167,15 @@ export async function getRestrictions(
   const rawRestrictions: unknown = await response.json();
 
   if (!Array.isArray(rawRestrictions)) {
-    throw new Error(
-      "The server returned an invalid restrictions list.",
-    );
+    throw new Error("The server returned an invalid restrictions list.");
   }
 
   return rawRestrictions.map((restriction) => {
-    if (
-      restriction === null ||
-      typeof restriction !== "object"
-    ) {
-      throw new Error(
-        "The server returned an invalid restriction.",
-      );
+    if (restriction === null || typeof restriction !== "object") {
+      throw new Error("The server returned an invalid restriction.");
     }
 
-    return toRestriction(
-      restriction as Record<string, unknown>,
-    );
+    return toRestriction(restriction as Record<string, unknown>);
   });
 }
 
@@ -215,10 +195,9 @@ export async function requestChanges(
     },
   );
 
-
- if (!response.ok) {
-  throw await readApiError(response);
-}
+  if (!response.ok) {
+    throw await readApiError(response);
+  }
 
   return toRestriction(await response.json());
 }
@@ -232,8 +211,8 @@ export async function approveRestriction(id: string): Promise<RestrictionDto> {
   );
 
   if (!response.ok) {
-  throw await readApiError(response);
-}
+    throw await readApiError(response);
+  }
 
   return toRestriction(await response.json());
 }
@@ -249,9 +228,9 @@ export async function signRestriction(
     { method: "POST", headers: getAuthHeaders() },
   );
 
- if (!response.ok) {
-  throw await readApiError(response);
-}
+  if (!response.ok) {
+    throw await readApiError(response);
+  }
 
   try {
     const body: unknown = await response.json();
@@ -273,8 +252,8 @@ export async function signForImplementation(id: string): Promise<SignatureDto> {
   );
 
   if (!response.ok) {
-  throw await readApiError(response);
-}
+    throw await readApiError(response);
+  }
 
   return toSignature((await response.json()) as Record<string, unknown>);
 }
@@ -299,7 +278,6 @@ export async function getSignatureStatuses(
   return (await response.json()) as SignatureStatusDto[];
 }
 
-
 // POST to a cancellation step endpoint. Resolves with the updated
 // restriction; the backend state machine refuses out-of-sequence steps with 409.
 async function postRestrictionAction(
@@ -312,8 +290,8 @@ async function postRestrictionAction(
   );
 
   if (!response.ok) {
-  throw await readApiError(response);
-}
+    throw await readApiError(response);
+  }
 
   return toRestriction(await response.json());
 }

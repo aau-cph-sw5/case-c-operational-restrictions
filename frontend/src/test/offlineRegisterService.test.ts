@@ -1,24 +1,8 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import {
-  loadOfflineRegister,
-} from "../services/offlineRegisterService";
-import {
-  NetworkError,
-} from "../services/apiFetch";
-import {
-  clearRegisterCache,
-  readRegisterCache,
-} from "../lib/restrictionCache";
-import type {
-  RestrictionDto,
-} from "../types/restrictionDto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadOfflineRegister } from "../services/offlineRegisterService";
+import { NetworkError } from "../services/apiFetch";
+import { clearRegisterCache, readRegisterCache } from "../lib/restrictionCache";
+import type { RestrictionDto } from "../types/restrictionDto";
 
 const mocks = vi.hoisted(() => ({
   getOverviewRestrictions: vi.fn(),
@@ -27,15 +11,12 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../services/overviewApi", () => ({
-  getOverviewRestrictions:
-    mocks.getOverviewRestrictions,
+  getOverviewRestrictions: mocks.getOverviewRestrictions,
 }));
 
 vi.mock("../services/restrictionApi", () => ({
-  getRestrictionById:
-    mocks.getRestrictionById,
-  getSignatureStatuses:
-    mocks.getSignatureStatuses,
+  getRestrictionById: mocks.getRestrictionById,
+  getSignatureStatuses: mocks.getSignatureStatuses,
 }));
 
 const overviewItem = {
@@ -59,11 +40,7 @@ const detail: RestrictionDto = {
 };
 
 function setOnline(online: boolean) {
-  vi.spyOn(
-    window.navigator,
-    "onLine",
-    "get",
-  ).mockReturnValue(online);
+  vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(online);
 }
 
 describe("MET-C-026 offline register service", () => {
@@ -73,14 +50,11 @@ describe("MET-C-026 offline register service", () => {
 
     setOnline(true);
 
-    mocks.getOverviewRestrictions
-      .mockResolvedValue([overviewItem]);
+    mocks.getOverviewRestrictions.mockResolvedValue([overviewItem]);
 
-    mocks.getRestrictionById
-      .mockResolvedValue(detail);
+    mocks.getRestrictionById.mockResolvedValue(detail);
 
-    mocks.getSignatureStatuses
-      .mockResolvedValue([]);
+    mocks.getSignatureStatuses.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -89,19 +63,15 @@ describe("MET-C-026 offline register service", () => {
   });
 
   it("loads fresh data from the server", async () => {
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
     expect(result.source).toBe("server");
     expect(result.isReadOnly).toBe(false);
     expect(result.lastSyncedAt).not.toBeNull();
 
-    expect(result.data?.restrictions)
-      .toHaveLength(1);
+    expect(result.data?.restrictions).toHaveLength(1);
 
-    expect(
-      readRegisterCache("user-1"),
-    ).not.toBeNull();
+    expect(readRegisterCache("user-1")).not.toBeNull();
   });
 
   it("returns the local copy when offline", async () => {
@@ -111,18 +81,14 @@ describe("MET-C-026 offline register service", () => {
 
     mocks.getOverviewRestrictions.mockClear();
 
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
     expect(result.source).toBe("cache");
     expect(result.isReadOnly).toBe(true);
 
-    expect(result.data?.restrictions[0].id)
-      .toBe("version-1");
+    expect(result.data?.restrictions[0].id).toBe("version-1");
 
-    expect(
-      mocks.getOverviewRestrictions,
-    ).not.toHaveBeenCalled();
+    expect(mocks.getOverviewRestrictions).not.toHaveBeenCalled();
   });
 
   it("keeps restriction details available offline", async () => {
@@ -130,33 +96,27 @@ describe("MET-C-026 offline register service", () => {
 
     setOnline(false);
 
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
-    expect(
-      result.data?.details["version-1"]
-        .restrictionDescription,
-    ).toBe("Speed limit 40 km/h");
+    expect(result.data?.details["version-1"].restrictionDescription).toBe(
+      "Speed limit 40 km/h",
+    );
   });
 
   it("preserves the synchronization timestamp offline", async () => {
-    const onlineResult =
-      await loadOfflineRegister("user-1");
+    const onlineResult = await loadOfflineRegister("user-1");
 
     setOnline(false);
 
-    const offlineResult =
-      await loadOfflineRegister("user-1");
+    const offlineResult = await loadOfflineRegister("user-1");
 
-    expect(offlineResult.lastSyncedAt)
-      .toBe(onlineResult.lastSyncedAt);
+    expect(offlineResult.lastSyncedAt).toBe(onlineResult.lastSyncedAt);
   });
 
   it("returns no data when offline without a cache", async () => {
     setOnline(false);
 
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
     expect(result.source).toBe("none");
     expect(result.data).toBeNull();
@@ -167,11 +127,9 @@ describe("MET-C-026 offline register service", () => {
   it("uses the cache when the server is unreachable", async () => {
     await loadOfflineRegister("user-1");
 
-    mocks.getOverviewRestrictions
-      .mockRejectedValue(new NetworkError());
+    mocks.getOverviewRestrictions.mockRejectedValue(new NetworkError());
 
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
     expect(result.source).toBe("cache");
     expect(result.isReadOnly).toBe(true);
@@ -180,21 +138,13 @@ describe("MET-C-026 offline register service", () => {
   it("does not bypass authorization errors", async () => {
     await loadOfflineRegister("user-1");
 
-    mocks.getOverviewRestrictions
-      .mockRejectedValue(
-        Object.assign(
-          new Error("Forbidden"),
-          { status: 403 },
-        ),
-      );
+    mocks.getOverviewRestrictions.mockRejectedValue(
+      Object.assign(new Error("Forbidden"), { status: 403 }),
+    );
 
-    await expect(
-      loadOfflineRegister("user-1"),
-    ).rejects.toThrow("Forbidden");
+    await expect(loadOfflineRegister("user-1")).rejects.toThrow("Forbidden");
 
-    expect(
-      readRegisterCache("user-1"),
-    ).toBeNull();
+    expect(readRegisterCache("user-1")).toBeNull();
   });
 
   it("rejects mixed restriction versions", async () => {
@@ -203,15 +153,11 @@ describe("MET-C-026 offline register service", () => {
       id: "version-2",
     });
 
-    await expect(
-      loadOfflineRegister("user-1"),
-    ).rejects.toThrow(
+    await expect(loadOfflineRegister("user-1")).rejects.toThrow(
       "Restriction changed during synchronization.",
     );
 
-    expect(
-      readRegisterCache("user-1"),
-    ).toBeNull();
+    expect(readRegisterCache("user-1")).toBeNull();
   });
 
   it("refreshes the local copy after reconnect", async () => {
@@ -219,56 +165,43 @@ describe("MET-C-026 offline register service", () => {
 
     setOnline(false);
 
-    const offlineResult =
-      await loadOfflineRegister("user-1");
+    const offlineResult = await loadOfflineRegister("user-1");
 
-    expect(
-      offlineResult.data?.restrictions[0].id,
-    ).toBe("version-1");
+    expect(offlineResult.data?.restrictions[0].id).toBe("version-1");
 
     setOnline(true);
 
-    mocks.getOverviewRestrictions
-      .mockResolvedValue([
-        {
-          ...overviewItem,
-          id: "version-2",
-        },
-      ]);
-
-    mocks.getRestrictionById
-      .mockResolvedValue({
-        ...detail,
+    mocks.getOverviewRestrictions.mockResolvedValue([
+      {
+        ...overviewItem,
         id: "version-2",
-      });
+      },
+    ]);
 
-    const onlineResult =
-      await loadOfflineRegister("user-1");
+    mocks.getRestrictionById.mockResolvedValue({
+      ...detail,
+      id: "version-2",
+    });
+
+    const onlineResult = await loadOfflineRegister("user-1");
 
     expect(onlineResult.source).toBe("server");
     expect(onlineResult.isReadOnly).toBe(false);
 
-    expect(
-      onlineResult.data?.restrictions[0].id,
-    ).toBe("version-2");
+    expect(onlineResult.data?.restrictions[0].id).toBe("version-2");
   });
 
   it("preserves the previous cache if synchronization fails", async () => {
     await loadOfflineRegister("user-1");
 
-    const previousCache =
-      readRegisterCache("user-1");
+    const previousCache = readRegisterCache("user-1");
 
-    mocks.getRestrictionById
-      .mockRejectedValue(new NetworkError());
+    mocks.getRestrictionById.mockRejectedValue(new NetworkError());
 
-    const result =
-      await loadOfflineRegister("user-1");
+    const result = await loadOfflineRegister("user-1");
 
     expect(result.source).toBe("cache");
 
-    expect(
-      readRegisterCache("user-1"),
-    ).toEqual(previousCache);
+    expect(readRegisterCache("user-1")).toEqual(previousCache);
   });
 });

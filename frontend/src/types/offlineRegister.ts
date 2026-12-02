@@ -1,24 +1,12 @@
-import type {
-  DrItem,
-} from "./overviewRestriction";
-import type {
-  RestrictionDto,
-  SignatureStatusDto,
-} from "./restrictionDto";
+import type { DrItem } from "./overviewRestriction";
+import type { RestrictionDto, SignatureStatusDto } from "./restrictionDto";
 
-
-export type RegisterDataSource =
-  | "server"
-  | "cache"
-  | "none";
+export type RegisterDataSource = "server" | "cache" | "none";
 
 export interface RegisterSnapshot {
   restrictions: DrItem[];
   details: Record<string, RestrictionDto>;
-  signatureStatuses: Record<
-    string,
-    SignatureStatusDto[]
-  >;
+  signatureStatuses: Record<string, SignatureStatusDto[]>;
 }
 
 export interface CachedRegister {
@@ -34,8 +22,7 @@ export interface OfflineRegisterState {
   isReadOnly: boolean;
 }
 
-export interface OfflineRegisterResult
-  extends OfflineRegisterState {
+export interface OfflineRegisterResult extends OfflineRegisterState {
   loading: boolean;
   error: unknown;
 }

@@ -1,20 +1,8 @@
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  apiFetch,
-  NetworkError,
-  readApiError,
-} from "../services/apiFetch";
+import { apiFetch, NetworkError, readApiError } from "../services/apiFetch";
 
-import {
-  isStaleVersionError,
-} from "../types/restrictionApiError";
+import { isStaleVersionError } from "../types/restrictionApiError";
 
 describe("MET-C-026 API error handling", () => {
   afterEach(() => {
@@ -37,9 +25,7 @@ describe("MET-C-026 API error handling", () => {
     expect(error.code).toBe("STALE_VERSION");
     expect(error.latestVersionId).toBe("version-2");
 
-    expect(error.message).toBe(
-      "Restriction version is outdated.",
-    );
+    expect(error.message).toBe("Restriction version is outdated.");
 
     expect(isStaleVersionError(error)).toBe(true);
   });
@@ -58,10 +44,7 @@ describe("MET-C-026 API error handling", () => {
   });
 
   it("preserves status when no JSON is returned", async () => {
-    const response = new Response(
-      "Server error",
-      { status: 500 },
-    );
+    const response = new Response("Server error", { status: 500 });
 
     const error = await readApiError(response);
 
@@ -72,14 +55,12 @@ describe("MET-C-026 API error handling", () => {
   it("classifies a failed fetch as NetworkError", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockRejectedValue(
-        new TypeError("Failed to fetch"),
-      ),
+      vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
     );
 
-    await expect(
-      apiFetch("/api/restrictions"),
-    ).rejects.toBeInstanceOf(NetworkError);
+    await expect(apiFetch("/api/restrictions")).rejects.toBeInstanceOf(
+      NetworkError,
+    );
   });
 
   it("does not classify an aborted request as offline", async () => {
@@ -87,15 +68,9 @@ describe("MET-C-026 API error handling", () => {
 
     controller.abort();
 
-    const abortError = new DOMException(
-      "Aborted",
-      "AbortError",
-    );
+    const abortError = new DOMException("Aborted", "AbortError");
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockRejectedValue(abortError),
-    );
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(abortError));
 
     await expect(
       apiFetch("/api/restrictions", {
@@ -105,9 +80,9 @@ describe("MET-C-026 API error handling", () => {
   });
 
   it("requests fresh server data", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response("[]", { status: 200 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("[]", { status: 200 }));
 
     vi.stubGlobal("fetch", fetchMock);
 

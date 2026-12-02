@@ -1,18 +1,10 @@
-import type {
-  CancellationStep,
-} from "@/hooks/useRestrictionPermissions.ts";
-import {
-  restrictionTexts as t,
-} from "@/lib/restrictionTexts.ts";
+import type { CancellationStep } from "@/hooks/useRestrictionPermissions.ts";
+import { restrictionTexts as t } from "@/lib/restrictionTexts.ts";
 import {
   isRestrictionApiError,
   isStaleVersionError,
 } from "@/types/restrictionApiError.ts";
-import {
-  NetworkError,
-} from "@/services/apiFetch.ts";
-
-
+import { NetworkError } from "@/services/apiFetch.ts";
 
 // MET-C-026: explain why an outdated restriction version cannot be signed.
 const staleVersionMessage =
@@ -25,17 +17,14 @@ const unconfirmedSigningMessage =
   "Resultatet skal kontrolleres, når " +
   "forbindelsen er gendannet.";
 
-function degradedSigningErrorMessage(
-  error: unknown,
-): string | undefined {
+function degradedSigningErrorMessage(error: unknown): string | undefined {
   if (isStaleVersionError(error)) {
     return staleVersionMessage;
   }
 
   if (
     error instanceof NetworkError ||
-    (isRestrictionApiError(error) &&
-      error.status >= 500)
+    (isRestrictionApiError(error) && error.status >= 500)
   ) {
     return unconfirmedSigningMessage;
   }
@@ -43,11 +32,8 @@ function degradedSigningErrorMessage(
   return undefined;
 }
 
-export function signErrorMessage(
-  error: unknown,
-): string {
-  const degradedMessage =
-    degradedSigningErrorMessage(error);
+export function signErrorMessage(error: unknown): string {
+  const degradedMessage = degradedSigningErrorMessage(error);
 
   if (degradedMessage) {
     return degradedMessage;
@@ -73,11 +59,8 @@ export function signErrorMessage(
 
 // Same status mapping as signErrorMessage,
 // but for the control room supervisor's sign-for-implementation endpoint.
-export function signForImplementationErrorMessage(
-  error: unknown,
-): string {
-  const degradedMessage =
-    degradedSigningErrorMessage(error);
+export function signForImplementationErrorMessage(error: unknown): string {
+  const degradedMessage = degradedSigningErrorMessage(error);
 
   if (degradedMessage) {
     return degradedMessage;
@@ -99,11 +82,8 @@ export function signForImplementationErrorMessage(
   return t.signFailed;
 }
 
-export function approveErrorMessage(
-  error: unknown,
-): string {
-  const degradedMessage =
-    degradedSigningErrorMessage(error);
+export function approveErrorMessage(error: unknown): string {
+  const degradedMessage = degradedSigningErrorMessage(error);
 
   if (degradedMessage) {
     return degradedMessage;
@@ -147,8 +127,7 @@ export function cancellationErrorMessage(
   error: unknown,
   step: CancellationStep,
 ): string {
-  const degradedMessage =
-    degradedSigningErrorMessage(error);
+  const degradedMessage = degradedSigningErrorMessage(error);
 
   if (degradedMessage) {
     return degradedMessage;

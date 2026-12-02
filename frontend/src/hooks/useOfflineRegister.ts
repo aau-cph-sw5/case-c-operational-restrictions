@@ -1,17 +1,9 @@
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
 import {
   getCachedRegister,
   loadOfflineRegister,
 } from "../services/offlineRegisterService";
-import type {
-  OfflineRegisterResult,
-} from "../types/offlineRegister";
-
-
-
+import type { OfflineRegisterResult } from "../types/offlineRegister";
 
 const initialState: OfflineRegisterResult = {
   data: null,
@@ -25,11 +17,9 @@ const initialState: OfflineRegisterResult = {
 export function useOfflineRegister(
   userId: string | undefined,
 ): OfflineRegisterResult {
-  const [state, setState] =
-    useState<OfflineRegisterResult>(initialState);
+  const [state, setState] = useState<OfflineRegisterResult>(initialState);
 
-  const [ownerId, setOwnerId] =
-    useState<string | undefined>();
+  const [ownerId, setOwnerId] = useState<string | undefined>();
 
   useEffect(() => {
     setOwnerId(userId);
@@ -42,7 +32,6 @@ export function useOfflineRegister(
 
       return;
     }
-
 
     const activeUserId = userId;
 
@@ -62,15 +51,9 @@ export function useOfflineRegister(
       });
 
       try {
-        const result = await loadOfflineRegister(
-          activeUserId,
-          request.signal,
-        );
+        const result = await loadOfflineRegister(activeUserId, request.signal);
 
-        if (
-          disposed ||
-          request.signal.aborted
-        ) {
+        if (disposed || request.signal.aborted) {
           return;
         }
 
@@ -80,10 +63,7 @@ export function useOfflineRegister(
           error: null,
         });
       } catch (error) {
-        if (
-          disposed ||
-          request.signal.aborted
-        ) {
+        if (disposed || request.signal.aborted) {
           return;
         }
 
@@ -95,7 +75,6 @@ export function useOfflineRegister(
       }
     }
 
-
     function handleOffline() {
       controller?.abort();
 
@@ -106,20 +85,13 @@ export function useOfflineRegister(
       });
     }
 
-    
     function handleOnline() {
       void refresh();
     }
 
-    window.addEventListener(
-      "offline",
-      handleOffline,
-    );
+    window.addEventListener("offline", handleOffline);
 
-    window.addEventListener(
-      "online",
-      handleOnline,
-    );
+    window.addEventListener("online", handleOnline);
 
     void refresh();
 
@@ -127,15 +99,9 @@ export function useOfflineRegister(
       disposed = true;
       controller?.abort();
 
-      window.removeEventListener(
-        "offline",
-        handleOffline,
-      );
+      window.removeEventListener("offline", handleOffline);
 
-      window.removeEventListener(
-        "online",
-        handleOnline,
-      );
+      window.removeEventListener("online", handleOnline);
     };
   }, [userId]);
 

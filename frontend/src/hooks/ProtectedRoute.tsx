@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { authService } from "../services/authService";
@@ -12,7 +11,8 @@ export function ProtectedRoute() {
   useEffect(() => {
     let cancelled = false;
 
-    authService.getCurrentUser()
+    authService
+      .getCurrentUser()
       .then((currentUser) => {
         if (!cancelled) setUser(currentUser);
       })

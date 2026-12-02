@@ -1,4 +1,3 @@
-
 import type {
   CachedRegister,
   RegisterSnapshot,
@@ -19,22 +18,17 @@ export function saveRegisterCache(
     restrictions
       .filter(
         (restriction) =>
-          restriction.category === "aktiv" ||
-          restriction.category === "kladde",
+          restriction.category === "aktiv" || restriction.category === "kladde",
       )
       .map((restriction) => restriction.id),
   );
 
   const details = Object.fromEntries(
-    Object.entries(data.details).filter(
-      ([id]) => ids.has(id),
-    ),
+    Object.entries(data.details).filter(([id]) => ids.has(id)),
   );
 
   const signatureStatuses = Object.fromEntries(
-    Object.entries(data.signatureStatuses).filter(
-      ([id]) => ids.has(id),
-    ),
+    Object.entries(data.signatureStatuses).filter(([id]) => ids.has(id)),
   );
 
   const entry: CachedRegister = {
@@ -52,13 +46,8 @@ export function saveRegisterCache(
   return structuredClone(entry);
 }
 
-export function readRegisterCache(
-  userId: string,
-): CachedRegister | null {
-  if (
-    !cachedRegister ||
-    cachedRegister.userId !== userId
-  ) {
+export function readRegisterCache(userId: string): CachedRegister | null {
+  if (!cachedRegister || cachedRegister.userId !== userId) {
     return null;
   }
 

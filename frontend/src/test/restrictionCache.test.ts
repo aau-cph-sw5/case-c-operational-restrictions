@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   saveRegisterCache,
@@ -13,9 +6,7 @@ import {
   clearRegisterCache,
 } from "../lib/restrictionCache";
 
-import type {
-  RegisterSnapshot,
-} from "../types/offlineRegister";
+import type { RegisterSnapshot } from "../types/offlineRegister";
 
 const snapshot: RegisterSnapshot = {
   restrictions: [
@@ -47,9 +38,7 @@ describe("MET-C-026 restriction cache", () => {
     clearRegisterCache();
     vi.useFakeTimers();
 
-    vi.setSystemTime(
-      new Date("2026-11-29T10:00:00.000Z"),
-    );
+    vi.setSystemTime(new Date("2026-11-29T10:00:00.000Z"));
   });
 
   afterEach(() => {
@@ -58,9 +47,7 @@ describe("MET-C-026 restriction cache", () => {
   });
 
   it("returns null when no cache exists", () => {
-    expect(
-      readRegisterCache("user-1"),
-    ).toBeNull();
+    expect(readRegisterCache("user-1")).toBeNull();
   });
 
   it("stores active restrictions and drafts", () => {
@@ -78,43 +65,37 @@ describe("MET-C-026 restriction cache", () => {
   it("stores the last synchronization time", () => {
     saveRegisterCache("user-1", snapshot);
 
-    expect(
-      readRegisterCache("user-1")?.lastSyncedAt,
-    ).toBe("2026-11-29T10:00:00.000Z");
+    expect(readRegisterCache("user-1")?.lastSyncedAt).toBe(
+      "2026-11-29T10:00:00.000Z",
+    );
   });
 
   it("does not update the timestamp when reading", () => {
     saveRegisterCache("user-1", snapshot);
 
-    vi.setSystemTime(
-      new Date("2026-11-29T11:00:00.000Z"),
-    );
+    vi.setSystemTime(new Date("2026-11-29T11:00:00.000Z"));
 
-    expect(
-      readRegisterCache("user-1")?.lastSyncedAt,
-    ).toBe("2026-11-29T10:00:00.000Z");
+    expect(readRegisterCache("user-1")?.lastSyncedAt).toBe(
+      "2026-11-29T10:00:00.000Z",
+    );
   });
 
   it("updates the timestamp after a new sync", () => {
     saveRegisterCache("user-1", snapshot);
 
-    vi.setSystemTime(
-      new Date("2026-11-29T11:00:00.000Z"),
-    );
+    vi.setSystemTime(new Date("2026-11-29T11:00:00.000Z"));
 
     saveRegisterCache("user-1", snapshot);
 
-    expect(
-      readRegisterCache("user-1")?.lastSyncedAt,
-    ).toBe("2026-11-29T11:00:00.000Z");
+    expect(readRegisterCache("user-1")?.lastSyncedAt).toBe(
+      "2026-11-29T11:00:00.000Z",
+    );
   });
 
   it("does not expose another user's cache", () => {
     saveRegisterCache("user-1", snapshot);
 
-    expect(
-      readRegisterCache("user-2"),
-    ).toBeNull();
+    expect(readRegisterCache("user-2")).toBeNull();
   });
 
   it("clears the cache", () => {
@@ -122,9 +103,7 @@ describe("MET-C-026 restriction cache", () => {
 
     clearRegisterCache();
 
-    expect(
-      readRegisterCache("user-1"),
-    ).toBeNull();
+    expect(readRegisterCache("user-1")).toBeNull();
   });
 
   it("protects cached data against external mutation", () => {
@@ -134,8 +113,6 @@ describe("MET-C-026 restriction cache", () => {
 
     cached!.data.restrictions.length = 0;
 
-    expect(
-      readRegisterCache("user-1")?.data.restrictions,
-    ).toHaveLength(2);
+    expect(readRegisterCache("user-1")?.data.restrictions).toHaveLength(2);
   });
 });

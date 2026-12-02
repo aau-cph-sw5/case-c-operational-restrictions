@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { getRestrictionById } from "../services/restrictionApi";
 import { useRegister } from "../context/RegisterProvider";
@@ -14,8 +13,7 @@ export interface UseRestrictionResult {
 export function useRestriction(id: string | undefined): UseRestrictionResult {
   const register = useRegister();
 
-  const [restriction, setRestriction] =
-    useState<RestrictionDto | null>(null);
+  const [restriction, setRestriction] = useState<RestrictionDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 

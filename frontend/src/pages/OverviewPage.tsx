@@ -1,5 +1,4 @@
-﻿
-import { useMemo, useState } from "react";
+﻿import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -149,8 +148,8 @@ export function OverviewPage() {
               role="status"
               className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
             >
-              Du er offline. Viser gemte data fra sidste synkronisering.
-              Data kan være forældede.
+              Du er offline. Viser gemte data fra sidste synkronisering. Data
+              kan være forældede.
             </div>
           )}
 
@@ -181,9 +180,7 @@ export function OverviewPage() {
               <p className="text-base font-medium">
                 Ingen driftsrestriktioner fundet
               </p>
-              <p className="text-sm mt-1">
-                Prøv at søge efter noget andet.
-              </p>
+              <p className="text-sm mt-1">Prøv at søge efter noget andet.</p>
             </div>
           )}
         </main>

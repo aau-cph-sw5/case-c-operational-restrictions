@@ -1,6 +1,4 @@
-import type {
-  SignatureDto,
-} from "./restrictionDto";
+import type { SignatureDto } from "./restrictionDto";
 
 export interface SigningStatusDto {
   requestedVersionId: string;
@@ -10,4 +8,3 @@ export interface SigningStatusDto {
   state: number | string;
   mySignatures: SignatureDto[];
 }
-

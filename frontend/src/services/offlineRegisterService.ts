@@ -1,9 +1,5 @@
-
 import { getOverviewRestrictions } from "./overviewApi";
-import {
-  getRestrictionById,
-  getSignatureStatuses,
-} from "./restrictionApi";
+import { getRestrictionById, getSignatureStatuses } from "./restrictionApi";
 import { NetworkError } from "./apiFetch";
 import {
   saveRegisterCache,
@@ -16,9 +12,7 @@ import type {
   RegisterSnapshot,
 } from "../types/offlineRegister";
 
-export function getCachedRegister(
-  userId: string,
-): OfflineRegisterState {
+export function getCachedRegister(userId: string): OfflineRegisterState {
   const cached = readRegisterCache(userId);
 
   if (!cached) {
@@ -46,27 +40,18 @@ async function fetchRegisterSnapshot(
   // Cache details for active restrictions and drafts.
   const offlineReadableRestrictions = restrictions.filter(
     (restriction) =>
-      restriction.category === "aktiv" ||
-      restriction.category === "kladde",
+      restriction.category === "aktiv" || restriction.category === "kladde",
   );
 
   const entries = await Promise.all(
     offlineReadableRestrictions.map(async (restriction) => {
-      const detail = await getRestrictionById(
-        restriction.id,
-        signal,
-      );
+      const detail = await getRestrictionById(restriction.id, signal);
 
       if (detail.id !== restriction.id) {
-        throw new Error(
-          "Restriction changed during synchronization.",
-        );
+        throw new Error("Restriction changed during synchronization.");
       }
 
-      const statuses = await getSignatureStatuses(
-        detail.id,
-        signal,
-      );
+      const statuses = await getSignatureStatuses(detail.id, signal);
 
       return {
         id: detail.id,
@@ -81,17 +66,11 @@ async function fetchRegisterSnapshot(
     restrictions,
 
     details: Object.fromEntries(
-      entries.map((entry) => [
-        entry.id,
-        entry.detail,
-      ]),
+      entries.map((entry) => [entry.id, entry.detail]),
     ),
 
     signatureStatuses: Object.fromEntries(
-      entries.map((entry) => [
-        entry.id,
-        entry.statuses,
-      ]),
+      entries.map((entry) => [entry.id, entry.statuses]),
     ),
   };
 }
@@ -123,10 +102,7 @@ export async function loadOfflineRegister(
     signal?.throwIfAborted();
 
     if (isRestrictionApiError(error)) {
-      if (
-        error.status === 401 ||
-        error.status === 403
-      ) {
+      if (error.status === 401 || error.status === 403) {
         clearRegisterCache();
       }
 

@@ -1,4 +1,3 @@
-
 import { useMemo } from "react";
 import type { RestrictionDto } from "../types/restrictionDto";
 import type { UserDto } from "../types/userDto";
@@ -18,10 +17,7 @@ export interface RestrictionPermissions {
   showReviewCommentCard: boolean;
 }
 
-export type CancellationStep =
-  | "start"
-  | "approve"
-  | "takeOutOfForce";
+export type CancellationStep = "start" | "approve" | "takeOutOfForce";
 
 export function useRestrictionPermissions(
   restriction: RestrictionDto | null,
@@ -57,8 +53,7 @@ export function useRestrictionPermissions(
       isDutyOperationsManager;
 
     const isAwaitingControlRoomSupervisorApproval =
-      restriction?.status ===
-      "PendingControlRoomSupervisorApproval";
+      restriction?.status === "PendingControlRoomSupervisorApproval";
 
     const isControlRoomSupervisor =
       currentUser !== null &&
@@ -91,11 +86,9 @@ export function useRestrictionPermissions(
         ? restriction.reviewDescription?.trim()
         : undefined;
 
-    const hasRequestedChanges =
-      Boolean(reviewComment) && isOriginator;
+    const hasRequestedChanges = Boolean(reviewComment) && isOriginator;
 
-    const showReviewCommentCard =
-      Boolean(reviewComment) && !isOriginator;
+    const showReviewCommentCard = Boolean(reviewComment) && !isOriginator;
 
     console.log("SIGN PERMISSION CHECK:", {
       restrictionId: restriction?.id,
