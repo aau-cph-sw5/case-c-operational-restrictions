@@ -1,4 +1,3 @@
-
 import type { RestrictionApiError } from "../types/restrictionApiError";
 
 // MET-C-026: a request failed because the server could not be reached.
