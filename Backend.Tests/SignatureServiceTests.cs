@@ -25,6 +25,29 @@ public class SignatureServiceTests
         _service = new SignatureService(_appDbContext);
     }
 
+    private Guid CreateTestRestriction(int version = 0)
+    {
+        var template = _appDbContext.OperationalRestrictions.First();
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            OriginatorUserId = template.OriginatorUserId,
+            CreatedBy = template.CreatedBy,
+            State = RestrictionState.Draft,
+            StartDate = template.StartDate,
+            EndDate = template.EndDate,
+            CreatedAt = DateTime.UtcNow,
+            Title = template.Title,
+            SituationDescription = template.SituationDescription,
+            RestrictionDescription = template.RestrictionDescription,
+            CancellationDescription = template.CancellationDescription,
+            Version = version
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        _appDbContext.SaveChanges();
+        return restriction.RestrictionId;
+    }
+
     [Fact]
     public void SignatureHasNoPublicSetters()
     {
@@ -43,7 +66,7 @@ public class SignatureServiceTests
     [Fact]
     public void SignRecordsSignerRoleVersionAndServerTimestamp()
     {
-        var restrictionVersionId = Guid.NewGuid();
+        var restrictionVersionId = CreateTestRestriction(version: 3);
         var required = _service.CreateRequiredSignatures(restrictionVersionId).First();
         var before = DateTime.UtcNow;
 
@@ -51,6 +74,7 @@ public class SignatureServiceTests
 
         Assert.Equal(required.SigneeId, signature.SigneeId);
         Assert.Equal(restrictionVersionId, signature.OperationalRestrictionId);
+        Assert.Equal(3, signature.RestrictionVersion);
         var expectedRoles = _appDbContext.UserRoleAssignments
             .Where(a => a.UserId == required.SigneeId)
             .Join(_appDbContext.Roles, a => a.RoleId, r => r.Id, (a, r) => r.Name)
@@ -63,7 +87,7 @@ public class SignatureServiceTests
     [Fact]
     public void SignOriginatorCreatesImmutableSignatureForRestriction()
     {
-        var restrictionId = Guid.NewGuid();
+        var restrictionId = CreateTestRestriction();
         var originatorId = Guid.NewGuid();
         var before = DateTime.UtcNow;
 
@@ -86,7 +110,7 @@ public class SignatureServiceTests
     [Fact]
     public void SignOriginatorTwiceThrows()
     {
-        var restrictionId = Guid.NewGuid();
+        var restrictionId = CreateTestRestriction();
         var originatorId = Guid.NewGuid();
         _service.SignOriginator(restrictionId, originatorId);
 
@@ -97,7 +121,7 @@ public class SignatureServiceTests
     [Fact]
     public void SignByAnotherUserThrows()
     {
-        var required = _service.CreateRequiredSignatures(Guid.NewGuid()).First();
+        var required = _service.CreateRequiredSignatures(CreateTestRestriction()).First();
 
         Assert.Throws<NotRequiredSignerException>(() => _service.Sign(required.Id, Guid.NewGuid()));
     }
@@ -105,7 +129,7 @@ public class SignatureServiceTests
     [Fact]
     public void SignTwiceThrows()
     {
-        var required = _service.CreateRequiredSignatures(Guid.NewGuid()).First();
+        var required = _service.CreateRequiredSignatures(CreateTestRestriction()).First();
         _service.Sign(required.Id, required.SigneeId);
 
         Assert.Throws<RequiresSignatureNotSignableException>(() => _service.Sign(required.Id, required.SigneeId));
@@ -114,7 +138,7 @@ public class SignatureServiceTests
     [Fact]
     public void InvalidateRequiredSignaturesInvalidatesSignedAndBlocksFurtherSigning()
     {
-        var restrictionVersionId = Guid.NewGuid();
+        var restrictionVersionId = CreateTestRestriction();
         var requiredSignatures = _service.CreateRequiredSignatures(restrictionVersionId);
         var signature = _service.Sign(requiredSignatures[0].Id, requiredSignatures[0].SigneeId);
         Assert.True(_service.IsSignatureValid(signature.Id));
@@ -261,7 +285,7 @@ public class SignatureServiceTests
     [Fact]
     public void GetRequiredSignaturesByRestrictionIdReturnsOnlyMatchingSignatures()
     {
-        var restrictionId = Guid.NewGuid();
+        var restrictionId = CreateTestRestriction();
         var otherRestrictionId = Guid.NewGuid();
 
         var expected = _service.CreateRequiredSignatures(restrictionId);
@@ -277,7 +301,7 @@ public class SignatureServiceTests
     [Fact]
     public void GetSignatureStatusesReturnsCorrectSignerInformationAndStatus()
     {
-        var restrictionId = Guid.NewGuid();
+        var restrictionId = CreateTestRestriction();
         var required = _service.CreateRequiredSignatures(restrictionId);
         var signer = required.First();
 

@@ -217,6 +217,14 @@ public class SignatureService(
         return signature;
     }
 
+    private int GetRestrictionVersion(Guid operationalRestrictionId)
+    {
+        return _appDbContext.OperationalRestrictions
+            .Where(restriction => restriction.RestrictionId == operationalRestrictionId)
+            .Select(restriction => restriction.Version)
+            .Single();
+    }
+
     public async Task<RequiredSignatureOverrideEventDto> RecordRequiredSignatureOverrideAsync(
         Guid actorId, string reason)
     {
@@ -341,6 +349,7 @@ public class SignatureService(
             RequiresSignatureId = requiredSignature.Id,
             OperationalRestrictionId = requiredSignature.OperationalRestrictionId,
             SigneeId = signerUserId,
+            RestrictionVersion = GetRestrictionVersion(requiredSignature.OperationalRestrictionId),
             SigneeRole = string.Join(", ", GetRoleNames(signerUserId)),
             SignedAt = DateTime.UtcNow
         };
@@ -383,6 +392,7 @@ public class SignatureService(
             RequiresSignatureId = requiredSignature.Id,
             OperationalRestrictionId = operationalRestrictionId,
             SigneeId = signerUserId,
+            RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SigneeRole = RoleNames.Originator,
             SignedAt = DateTime.UtcNow
         };
@@ -421,6 +431,7 @@ public class SignatureService(
             RequiresSignatureId = requiredSignature.Id,
             OperationalRestrictionId = operationalRestrictionId,
             SigneeId = signerUserId,
+            RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SigneeRole = string.Join(", ", GetRoleNames(signerUserId)),
             SignedAt = DateTime.UtcNow
         };
@@ -471,6 +482,7 @@ public class SignatureService(
             Id = Guid.NewGuid(),
             OperationalRestrictionId = operationalRestrictionId,
             SigneeId = signerUserId,
+            RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SigneeRole = RoleNames.ControlroomSupervisor,
             RequiresSignatureId = requiredSignature.Id,
             SignedAt = DateTime.UtcNow
@@ -521,6 +533,7 @@ public class SignatureService(
             OperationalRestrictionId = operationalRestrictionId,
             SigneeId = signerUserId,
             SigneeRole = requiredRole ?? string.Join(", ", roleNames),
+            RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SignedAt = DateTime.UtcNow
         };
         _signatures.Add(signature);

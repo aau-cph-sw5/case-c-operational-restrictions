@@ -21,6 +21,14 @@ public partial class AddOperatorRequiredSignatures : Migration
             nullable: false,
             defaultValue: 0);
 
+        migrationBuilder.Sql(
+            """
+            UPDATE "Signature" AS signature
+            SET "RestrictionVersion" = restriction."Version"
+            FROM "OperationalRestrictions" AS restriction
+            WHERE signature."OperationalRestrictionId" = restriction."RestrictionId";
+            """);
+
         migrationBuilder.CreateTable(
             name: "RequiresSignatures",
             columns: table => new

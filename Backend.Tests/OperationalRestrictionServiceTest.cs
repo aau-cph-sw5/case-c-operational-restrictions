@@ -68,6 +68,7 @@ public class OperationalRestrictionServiceTests
                 RequiresSignatureId = Guid.NewGuid(),
                 OperationalRestrictionId = restrictionId,
                 SigneeId = signerId,
+                RestrictionVersion = 0,
                 SigneeRole = role,
                 SignedAt = DateTime.UtcNow
             };
@@ -107,6 +108,18 @@ public class OperationalRestrictionServiceTests
 
         var creator = Guid.NewGuid();
         var created = await CreateDraftAsync(service, creator);
+        var originalSignature = new Signature
+        {
+            Id = Guid.NewGuid(),
+            RequiresSignatureId = Guid.NewGuid(),
+            OperationalRestrictionId = created.Id,
+            SigneeId = creator,
+            RestrictionVersion = 0,
+            SigneeRole = "Originator",
+            SignedAt = DateTime.UtcNow
+        };
+        repo.Restrictions.Single(r => r.RestrictionId == created.Id)
+            .SignatureSheet.Add(originalSignature);
 
         // Act
         var editor = Guid.NewGuid();
@@ -134,6 +147,9 @@ public class OperationalRestrictionServiceTests
         Assert.Equal(1, clone.Version);
         Assert.Equal("Maintenance work (updated)", clone.RestrictionDescription);
         Assert.Equal(editor, clone.CreatedBy);
+        Assert.Equal(RestrictionState.Draft, clone.State);
+        Assert.Empty(clone.SignatureSheet);
+        Assert.Contains(originalSignature, original.SignatureSheet);
 
         Assert.False(repo.UpdateWasCalled);
     }
@@ -147,6 +163,18 @@ public class OperationalRestrictionServiceTests
 
         var creator = Guid.NewGuid();
         var created = await CreateDraftAsync(service, creator);
+        var originalSignature = new Signature
+        {
+            Id = Guid.NewGuid(),
+            RequiresSignatureId = Guid.NewGuid(),
+            OperationalRestrictionId = created.Id,
+            SigneeId = creator,
+            RestrictionVersion = 0,
+            SigneeRole = "Originator",
+            SignedAt = DateTime.UtcNow
+        };
+        repo.Restrictions.Single(r => r.RestrictionId == created.Id)
+            .SignatureSheet.Add(originalSignature);
 
         // Act
         var submitted = await service.SubmitForApprovalAsync(
@@ -167,6 +195,9 @@ public class OperationalRestrictionServiceTests
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, submitted.State);
         Assert.Equal(1, repo.Restrictions.Single(
             r => r.RestrictionId == submitted.Id).Version);
+        Assert.Contains(
+            repo.Restrictions.Single(r => r.RestrictionId == submitted.Id).SignatureSheet,
+            signature => signature.RestrictionVersion == 0);
 
         Assert.False(repo.UpdateWasCalled);
     }
