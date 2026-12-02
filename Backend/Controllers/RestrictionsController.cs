@@ -172,7 +172,7 @@ public class RestrictionsController : ApiControllerBase
         }
     }
 
-    private ObjectResult StaleVersionConflict(StaleRestrictionVersionException exception, Guid? latestVersionId = null)
+    private ConflictObjectResult StaleVersionConflict(StaleRestrictionVersionException exception, Guid? latestVersionId = null)
     {
         return Conflict(new
         {
