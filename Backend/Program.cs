@@ -64,6 +64,19 @@ builder.Services.Configure<NotificationDeliveryOptions>(builder.Configuration.Ge
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<INotificationDeliveryProcessor, NotificationDeliveryProcessor>();
 builder.Services.AddHostedService<NotificationDeliveryWorker>();
+// MET-C-020: cancellation confirmation reminders.
+builder.Services
+    .AddOptions<CancellationReminderOptions>()
+    .Bind(builder.Configuration.GetSection(
+        CancellationReminderOptions.SectionName))
+    .Validate(options => options.ReminderIntervalMinutes > 0,
+        "Reminder interval must be greater than zero.")
+    .Validate(options => options.PollIntervalSeconds > 0,
+        "Poll interval must be greater than zero.")
+    .ValidateOnStart();
+
+builder.Services.AddScoped<CancellationReminderService>();
+builder.Services.AddHostedService<CancellationReminderWorker>();
 
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<InviteOptions>(builder.Configuration.GetSection(InviteOptions.SectionName));

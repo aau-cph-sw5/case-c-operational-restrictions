@@ -118,6 +118,12 @@ public class NotificationService(
                   $"Driftsrestriktionen \"{newVersion.Title}\" afventer din underskrift.");
                 break;
 
+
+            case RestrictionState.PendingCancellation:
+                await NotifyImplementationSignersAsync(newVersion);
+                break;
+
+
             case RestrictionState.ReturnedForChanges:
                 var reason = string.IsNullOrWhiteSpace(newVersion.ReviewDescription)
                   ? string.Empty
@@ -153,9 +159,55 @@ public class NotificationService(
             && x.ResolvedAt == null)
           .ToListAsync();
 
-        foreach (var notification in openNotifications)
+    foreach (var notification in openNotifications)
         {
-            Resolve(notification, now);
+        // MET-C-020: cancellation confirmations remain outstanding across cancellation lifecycle transitions.
+
+        if (newVersion.State == RestrictionState.CancellationApproved
+          && notification.Type is
+            (NotificationType.CancellationConfirmationRequired
+            or NotificationType.CancellationConfirmationReminder))
+        {
+        continue;
+        }
+
+       Resolve(notification, now);
+        }
+    }
+
+    // MET-C-020: notify every implementation signer individually
+// when cancellation awareness confirmation becomes available.
+private async Task NotifyImplementationSignersAsync(
+    OperationalRestriction restriction)
+{
+    var originalId = restriction.OriginalOperationalRestrictionId
+        ?? restriction.RestrictionId;
+
+    var activeVersion = await _appDbContext.OperationalRestrictions
+        .Include(r => r.SignatureSheet)
+        .Where(r =>
+            (r.RestrictionId == originalId ||
+             r.OriginalOperationalRestrictionId == originalId)
+            && r.State == RestrictionState.Active)
+        .OrderByDescending(r => r.Version)
+        .FirstOrDefaultAsync();
+
+    if (activeVersion == null)
+        return;
+
+    var signerIds = activeVersion.SignatureSheet
+        .Select(signature => signature.SigneeId)
+        .Distinct()
+        .ToList();
+
+    foreach (var signerId in signerIds)
+        {
+        AddNotification(new CreateNotificationRequest(
+            RecipientUserId: signerId,
+            Type: NotificationType.CancellationConfirmationRequired,
+            RequiresAction: true,
+            OperationalRestrictionId: restriction.RestrictionId,
+            Message: $"Bekræft annulleringen af driftsrestriktionen \"{restriction.Title}\"."));
         }
     }
 
@@ -178,6 +230,49 @@ public class NotificationService(
               Message: message));
         }
     }
+
+    // MET-C-020: resolves cancellation notifications once the implementation signer has confirmed or been marked unobtainable.
+
+public async Task ResolveCompletedCancellationNotificationsAsync(
+    CancellationToken cancellationToken = default)
+{
+    var notifications = await _appDbContext.Notifications
+        .Include(n => n.OperationalRestriction)
+        .Include(n => n.Deliveries)
+        .Where(n =>
+            n.ResolvedAt == null
+            && n.RequiresAction
+            && (n.Type == NotificationType.CancellationConfirmationRequired
+                || n.Type == NotificationType.CancellationConfirmationReminder))
+        .ToListAsync(cancellationToken);
+
+    var now = DateTime.UtcNow;
+
+    foreach (var notification in notifications)
+    {
+        var restriction = notification.OperationalRestriction;
+
+        if (restriction == null)
+            continue;
+
+        var originalId =
+            restriction.OriginalOperationalRestrictionId
+            ?? restriction.RestrictionId;
+
+        var awarenessRecorded = await _appDbContext
+            .CancellationAwarenessRecords
+            .AnyAsync(record =>
+                record.OriginalRestrictionId == originalId
+                && record.ImplementationSignerId
+                    == notification.RecipientUserId,
+                cancellationToken);
+
+        if (awarenessRecorded)
+        {
+            Resolve(notification, now);
+        }
+    }
+}
 
     // Resolving stops further reminders: pushes that have not gone out yet are cancelled.
     private void Resolve(Notification notification, DateTime now)
@@ -243,6 +338,7 @@ public class NotificationService(
     /// </summary>
     public async Task UpdateAllNotificationsAsync()
     {
+        await ResolveCompletedCancellationNotificationsAsync();
         var openNotifications = await _appDbContext.Notifications
           .Include(x => x.Deliveries)
           .Where(x => x.RequiresAction && x.ResolvedAt == null)

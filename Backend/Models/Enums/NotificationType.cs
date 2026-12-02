@@ -9,5 +9,7 @@ public enum NotificationType
 {
     SignatureRequired,
     ChangesRequested,
-    SystemInfo
+    SystemInfo,
+    CancellationConfirmationRequired,
+    CancellationConfirmationReminder,
 }

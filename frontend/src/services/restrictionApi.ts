@@ -332,6 +332,20 @@ function toCancellationAwarenessStatus(
     recordedByName:
       typeof raw.recordedByName === "string" ? raw.recordedByName : null,
     recordedAt: typeof raw.recordedAt === "string" ? raw.recordedAt : null,
+
+    // MET-C-020: map cancellation reminder schedule.
+    lastReminderAt:
+      typeof raw.lastReminderAt === "string"
+        ? raw.lastReminderAt
+        : null,
+    nextReminderAt:
+      typeof raw.nextReminderAt === "string"
+        ? raw.nextReminderAt
+        : null,
+    reminderIntervalMinutes:
+      typeof raw.reminderIntervalMinutes === "number"
+        ? raw.reminderIntervalMinutes
+        : null,
   };
 }
 

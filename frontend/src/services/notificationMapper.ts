@@ -27,13 +27,18 @@ function categoryFor(type: NotificationDto["type"]): string {
   return type === "SystemInfo" ? "SYSTEM INFO" : "DRIFTSRESTRIKTION";
 }
 
-function titleFor(dto: NotificationDto): string {
+ function titleFor(dto: NotificationDto): string {
   if (dto.title !== null) return dto.title;
+
   switch (dto.type) {
     case "SignatureRequired":
       return "Signatur påkrævet";
     case "ChangesRequested":
       return "Ændringer påkrævet";
+    case "CancellationConfirmationRequired":
+      return "Bekræftelse af annullering påkrævet";
+    case "CancellationConfirmationReminder":
+      return "Påmindelse om annullering";
     default:
       return "Systeminformation";
   }

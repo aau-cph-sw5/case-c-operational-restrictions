@@ -89,3 +89,43 @@ describe("notificationMapper", () => {
     expect(result.time).toBe("1. sep.");
   });
 });
+
+// MET-C-020: cancellation notifications.
+describe("MET-C-020 cancellation notifications", () => {
+  it("maps a cancellation confirmation notification", () => {
+    const notification = toNotificationViewModel(
+      makeDto({
+        type: "CancellationConfirmationRequired",
+        title: null,
+        message: "Bekræft annulleringen.",
+        requiresAction: true,
+        resolvedAt: null,
+      }),
+    );
+
+    expect(notification.title).toBe(
+      "Bekræftelse af annullering påkrævet",
+    );
+    expect(notification.category).toBe("DRIFTSRESTRIKTION");
+    expect(notification.required).toBe(true);
+    expect(notification.action).toBe("Se detaljer");
+  });
+
+  it("maps a cancellation reminder notification", () => {
+    const notification = toNotificationViewModel(
+      makeDto({
+        type: "CancellationConfirmationReminder",
+        title: null,
+        message: "Påmindelse: Bekræft annulleringen.",
+        requiresAction: true,
+        resolvedAt: null,
+      }),
+    );
+
+    expect(notification.title).toBe(
+      "Påmindelse om annullering",
+    );
+    expect(notification.category).toBe("DRIFTSRESTRIKTION");
+    expect(notification.required).toBe(true);
+  });
+});
