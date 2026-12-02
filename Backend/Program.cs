@@ -65,6 +65,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<INotificationDeliveryProcessor, NotificationDeliveryProcessor>();
 builder.Services.AddHostedService<NotificationDeliveryWorker>();
 
+// MET-C-023: automatic archiving and five-year retention.
+builder.Services.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.SectionName));
+builder.Services.AddScoped<IRetentionProcessor, RetentionProcessor>();
+builder.Services.AddHostedService<RetentionWorker>();
+
 builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.Configure<InviteOptions>(builder.Configuration.GetSection(InviteOptions.SectionName));
 builder.Services.AddScoped<IUserRepository, UserRepository>();

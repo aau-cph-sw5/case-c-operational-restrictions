@@ -27,6 +27,7 @@ public class OperationalRestrictionDto
 
     public DateTime CreatedAt { get; set; }
     public DateTime? ArchivedAt { get; set; }
+    public DateTime? RetentionUntil { get; set; }
 
     public Guid? OriginalOperationalRestrictionId { get; set; }
     public SignatureDto? OriginatorSignature { get; set; }
@@ -61,6 +62,7 @@ public class OperationalRestrictionDto
             EndDate = operationalRestriction.EndDate,
             CreatedAt = operationalRestriction.CreatedAt,
             ArchivedAt = operationalRestriction.ArchivedAt,
+            RetentionUntil = operationalRestriction.RetentionUntil,
             OriginalOperationalRestrictionId = operationalRestriction.OriginalOperationalRestrictionId,
             ReviewerId = operationalRestriction.ReviewerId,
             ReviewDescription = operationalRestriction.ReviewDescription,

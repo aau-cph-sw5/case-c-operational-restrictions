@@ -10,6 +10,7 @@ public enum RestrictionAction
     ReturnedForChanges,
     Resubmit,
     ControlRoomCancellation,
+    Archive,
     PendingDutyOperationsManagerApproval,
     CancelledRefused,
     OperatorsArchive,
@@ -160,6 +161,15 @@ public static class RestrictionLifecycle
                     "OriginatorCancellationSignatureIsFound",
                     "DutyOperationsManagerCancellationSignatureIsFound",
                     "ControlRoomCancellationSignatureIsFound"
-                })
+                }),
+
+            // Automatic archiving (MET-C-023): once the cancellation is complete
+            // (OutOfForce), the restriction moves to the archive without manual
+            // action. No guards: archiving is always allowed from OutOfForce.
+            [RestrictionAction.Archive] = new(
+                RestrictionAction.Archive,
+                From: RestrictionState.OutOfForce,
+                To: RestrictionState.Archived,
+                Guards: Array.Empty<string>())
         };
 }

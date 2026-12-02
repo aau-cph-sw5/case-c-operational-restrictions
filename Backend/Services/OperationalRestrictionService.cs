@@ -12,6 +12,9 @@ namespace Backend.Services;
 public class OperationalRestrictionService
     : IOperationalRestrictionService
 {
+    // MET-C-023: archived restrictions are retained for five years, then destroyed.
+    private const int RetentionYears = 5;
+
     private readonly RestrictionLifecycleService _lifecycleService;
     private readonly IOperationalRestrictionRepository _repository;
     private readonly IRestrictionTransitionEventRepository _transitionEventRepository;
@@ -445,8 +448,77 @@ public class OperationalRestrictionService
         if (outstandingSignerIds.Count > 0)
             throw new CancellationAwarenessIncompleteException(id, outstandingSignerIds);
 
-        return await SignCancellationAndTransitionAsync(
+        var outOfForce = await SignCancellationAndTransitionAsync(
             id, RestrictionAction.ControlRoomCancellation, actorId, RoleNames.ControlroomSupervisor);
+
+        // MET-C-023: a completed cancellation is archived automatically, without
+        // manual action, and the archive event is recorded in the audit trail
+        // with the actor who completed the cancellation as the triggering event.
+        return await ArchiveCompletedCancellationAsync(outOfForce.Id, actorId);
+    }
+
+    // Moves a restriction whose cancellation is complete (OutOfForce) to the
+    // archive and stamps the five-year retention deadline.
+    private Task<OperationalRestrictionDto> ArchiveCompletedCancellationAsync(Guid id, Guid actorId)
+    {
+        var now = DateTime.UtcNow;
+
+        return TransitionAsync(
+            id,
+            RestrictionAction.Archive,
+            actorId,
+            version =>
+            {
+                version.ArchivedAt = now;
+                version.RetentionUntil = now.AddYears(RetentionYears);
+            });
+    }
+
+    /// <summary>
+    /// MET-C-023 safety net: archives every restriction whose latest version is
+    /// OutOfForce (cancellation complete) without manual action. Returns the
+    /// number of restrictions archived.
+    /// </summary>
+    public async Task<int> ArchiveCompletedCancellationsAsync()
+    {
+        var restrictions = await _repository.GetAllAsync();
+
+        var latestOutOfForce = restrictions
+            .GroupBy(x => x.OriginalOperationalRestrictionId ?? x.RestrictionId)
+            .Select(chain => chain.MaxBy(version => version.Version)!)
+            .Where(x => x.State == RestrictionState.OutOfForce)
+            .ToList();
+
+        var archivedCount = 0;
+        foreach (var restriction in latestOutOfForce)
+        {
+            var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
+            var events = await _transitionEventRepository.GetByOriginalRestrictionIdAsync(originalId);
+            var actorId = events
+                .FirstOrDefault(e => e.Action == RestrictionAction.ControlRoomCancellation)?.ActorId
+                ?? restriction.CreatedBy;
+
+            await ArchiveCompletedCancellationAsync(restriction.RestrictionId, actorId);
+            archivedCount++;
+        }
+
+        return archivedCount;
+    }
+
+    /// <summary>
+    /// Returns the latest version of every archived restriction, in full, so the
+    /// archive stays retrievable for the whole retention period.
+    /// </summary>
+    public async Task<List<OperationalRestrictionDto>> GetArchivedRestrictionsAsync()
+    {
+        var restrictions = await _repository.GetAllAsync(
+            r => r.State == RestrictionState.Archived);
+
+        return restrictions
+            .GroupBy(x => x.OriginalOperationalRestrictionId ?? x.RestrictionId)
+            .Select(chain => chain.MaxBy(version => version.Version)!)
+            .Select(OperationalRestrictionDto.FromOperationalRestrictionToDto)
+            .ToList();
     }
 
     public async Task<List<CancellationAwarenessStatusDto>> GetCancellationAwarenessAsync(Guid id, Guid currentUserId)

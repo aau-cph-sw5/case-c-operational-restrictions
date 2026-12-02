@@ -20,6 +20,12 @@ public interface IOperationalRestrictionService
 
     Task<List<OperationalRestrictionDto>> GetActiveRestrictionsAsync();
 
+    Task<List<OperationalRestrictionDto>> GetArchivedRestrictionsAsync();
+
+    // MET-C-023 safety net: archives every restriction whose cancellation is
+    // complete (latest version OutOfForce) without manual action.
+    Task<int> ArchiveCompletedCancellationsAsync();
+
     Task<OperationalRestrictionDto> EditRestrictionAsync(
           Guid id,
           OperationalRestrictionDto updateRestrictionDto);

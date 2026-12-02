@@ -103,7 +103,8 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
 
         Assert.Equal(HttpStatusCode.OK, cancellationResponse.StatusCode);
         var restriction = await ReadAsync<OperationalRestrictionDto>(cancellationResponse);
-        Assert.Equal(RestrictionState.OutOfForce, restriction.State);
+        // MET-C-023: a completed cancellation is archived automatically.
+        Assert.Equal(RestrictionState.Archived, restriction.State);
     }
 
     [Fact]

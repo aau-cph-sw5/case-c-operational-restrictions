@@ -103,6 +103,21 @@ public class RestrictionsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Retrieves the archive: the latest version of every archived restriction,
+    /// in full, retained for five years after archiving (MET-C-023).
+    /// </summary>
+    /// <response code="200">Returns the archived restrictions</response>
+    /// <response code="403">The user has no role granting OperationalRestriction:Read</response>
+    [HttpGet("archived")]
+    [RequiresPermission(Permissions.OperationalRestrictionRead)]
+    public async Task<ActionResult<List<OperationalRestrictionDto>>> GetArchived()
+    {
+        var restrictions = await _operationalRestrictionService.GetArchivedRestrictionsAsync();
+
+        return Ok(restrictions);
+    }
+
+    /// <summary>
     /// Signs an operational restriction as its originator.
     /// </summary>
     /// <response code="403">The authenticated user is not the restriction originator</response>
