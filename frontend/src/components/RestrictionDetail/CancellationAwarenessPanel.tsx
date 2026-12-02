@@ -116,36 +116,34 @@ export function CancellationAwarenessPanel({
                 )}
 
                 {/* MET-C-020: cancellation reminder schedule. */}
-{currentUser?.roles?.includes("ControlroomSupervisor") &&
-  status.reminderIntervalMinutes != null && (
-    <div
-      className="space-y-1 rounded-md bg-gray-50 p-3 text-sm"
-      data-testid="cancellation-reminder-schedule"
-    >
-      <p className="font-semibold">
-        Påmindelsesplan
-      </p>
+                {currentUser?.roles?.includes("ControlroomSupervisor") &&
+                  status.reminderIntervalMinutes != null && (
+                    <div
+                      className="space-y-1 rounded-md bg-gray-50 p-3 text-sm"
+                      data-testid="cancellation-reminder-schedule"
+                    >
+                      <p className="font-semibold">Påmindelsesplan</p>
 
-      <p>
-        Påmindelsesinterval:{" "}
-        {status.reminderIntervalMinutes} minutter
-      </p>
+                      <p>
+                        Påmindelsesinterval: {status.reminderIntervalMinutes}{" "}
+                        minutter
+                      </p>
 
-      <p>
-        Seneste påmindelse:{" "}
-        {status.lastReminderAt
-          ? formatUtc(status.lastReminderAt)
-          : "Ingen påmindelse endnu"}
-      </p>
+                      <p>
+                        Seneste påmindelse:{" "}
+                        {status.lastReminderAt
+                          ? formatUtc(status.lastReminderAt)
+                          : "Ingen påmindelse endnu"}
+                      </p>
 
-      <p>
-        Næste påmindelse:{" "}
-        {status.nextReminderAt
-          ? formatUtc(status.nextReminderAt)
-          : "Ingen planlagt påmindelse"}
-      </p>
-    </div>
-  )}
+                      <p>
+                        Næste påmindelse:{" "}
+                        {status.nextReminderAt
+                          ? formatUtc(status.nextReminderAt)
+                          : "Ingen planlagt påmindelse"}
+                      </p>
+                    </div>
+                  )}
 
                 {canConfirm && (
                   <RestrictionActionButton

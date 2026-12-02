@@ -335,13 +335,9 @@ function toCancellationAwarenessStatus(
 
     // MET-C-020: map cancellation reminder schedule.
     lastReminderAt:
-      typeof raw.lastReminderAt === "string"
-        ? raw.lastReminderAt
-        : null,
+      typeof raw.lastReminderAt === "string" ? raw.lastReminderAt : null,
     nextReminderAt:
-      typeof raw.nextReminderAt === "string"
-        ? raw.nextReminderAt
-        : null,
+      typeof raw.nextReminderAt === "string" ? raw.nextReminderAt : null,
     reminderIntervalMinutes:
       typeof raw.reminderIntervalMinutes === "number"
         ? raw.reminderIntervalMinutes

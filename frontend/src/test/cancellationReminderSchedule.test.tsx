@@ -18,17 +18,16 @@ const status: CancellationAwarenessStatusDto = {
   reminderIntervalMinutes: 60,
 };
 
-function renderPanel(
-  roles: UserDto["roles"],
-  awarenessStatus = status,
-) {
+function renderPanel(roles: UserDto["roles"], awarenessStatus = status) {
   render(
     <CancellationAwarenessPanel
       statuses={[awarenessStatus]}
-      currentUser={{
-        id: "test-user",
-        roles,
-      } as UserDto}
+      currentUser={
+        {
+          id: "test-user",
+          roles,
+        } as UserDto
+      }
       cancellationInProgress={true}
       loading={false}
       action={null}
@@ -81,9 +80,7 @@ describe("MET-C-020 cancellation reminder schedule", () => {
     });
 
     expect(
-      screen.getByText(
-        "Næste påmindelse: Ingen planlagt påmindelse",
-      ),
+      screen.getByText("Næste påmindelse: Ingen planlagt påmindelse"),
     ).toBeInTheDocument();
   });
 
@@ -94,9 +91,7 @@ describe("MET-C-020 cancellation reminder schedule", () => {
     });
 
     expect(
-      screen.getByText(
-        "Seneste påmindelse: Ingen påmindelse endnu",
-      ),
+      screen.getByText("Seneste påmindelse: Ingen påmindelse endnu"),
     ).toBeInTheDocument();
   });
 });

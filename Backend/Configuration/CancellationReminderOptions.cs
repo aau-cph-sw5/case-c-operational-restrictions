@@ -8,3 +8,4 @@ public class CancellationReminderOptions
 
     public int PollIntervalSeconds { get; set; } = 30;
 }
+

@@ -103,9 +103,7 @@ describe("MET-C-020 cancellation notifications", () => {
       }),
     );
 
-    expect(notification.title).toBe(
-      "Bekræftelse af annullering påkrævet",
-    );
+    expect(notification.title).toBe("Bekræftelse af annullering påkrævet");
     expect(notification.category).toBe("DRIFTSRESTRIKTION");
     expect(notification.required).toBe(true);
     expect(notification.action).toBe("Se detaljer");
@@ -122,9 +120,7 @@ describe("MET-C-020 cancellation notifications", () => {
       }),
     );
 
-    expect(notification.title).toBe(
-      "Påmindelse om annullering",
-    );
+    expect(notification.title).toBe("Påmindelse om annullering");
     expect(notification.category).toBe("DRIFTSRESTRIKTION");
     expect(notification.required).toBe(true);
   });

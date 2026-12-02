@@ -484,7 +484,7 @@ public class OperationalRestrictionService
             var status = record?.Outcome.ToString()
                 ?? (restriction.State == RestrictionState.OutOfForce ? "NotTracked" : "Pending");
 
-                // MET-C-020: expose the reminder schedule for cancellation awareness.
+            // MET-C-020: expose the reminder schedule for cancellation awareness.
             var isOutstanding = status == "Pending"
               && restriction.State is
                 (RestrictionState.PendingCancellation
@@ -499,12 +499,12 @@ public class OperationalRestrictionService
                   signerId,
                  isOutstanding);
 
-             statuses.Add(new CancellationAwarenessStatusDto
+            statuses.Add(new CancellationAwarenessStatusDto
             {
                 SignerId = signerId,
                 SignerName = record?.ImplementationSignerName
-                    ?? await awarenessRepository.GetUserNameAsync(signerId)
-                    ?? signerId.ToString(),
+                   ?? await awarenessRepository.GetUserNameAsync(signerId)
+                   ?? signerId.ToString(),
                 Status = status,
                 Reason = record?.Reason,
                 RecordedByUserId = record?.ActorId,

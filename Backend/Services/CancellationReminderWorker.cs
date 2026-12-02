@@ -53,3 +53,4 @@ public partial class CancellationReminderWorker(
         public static partial void ProcessingFailed(ILogger logger, Exception exception);
     }
 }
+

@@ -27,7 +27,7 @@ function categoryFor(type: NotificationDto["type"]): string {
   return type === "SystemInfo" ? "SYSTEM INFO" : "DRIFTSRESTRIKTION";
 }
 
- function titleFor(dto: NotificationDto): string {
+function titleFor(dto: NotificationDto): string {
   if (dto.title !== null) return dto.title;
 
   switch (dto.type) {
