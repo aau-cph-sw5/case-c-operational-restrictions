@@ -1,3 +1,4 @@
+
 import type { RestrictionApiError } from "../types/restrictionApiError";
 
 // MET-C-026: a request failed because the server could not be reached.
@@ -9,7 +10,6 @@ export class NetworkError extends Error {
 }
 
 // Fetch fresh server data and distinguish connection failures from HTTP errors.
-
 export async function apiFetch(
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -44,7 +44,9 @@ export async function readApiError(
     if (typeof parsed === "object" && parsed !== null) {
       body = parsed as Record<string, unknown>;
     }
-  } catch {}
+  } catch {
+    // The response may not contain valid JSON.
+  }
 
   const message =
     typeof body.error === "string"
