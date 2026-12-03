@@ -20,6 +20,7 @@ public class OperationalRestrictionService
     private readonly INotificationService? _notificationService;
     private readonly ICancellationAwarenessRepository? _cancellationAwarenessRepository;
     private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
+    private readonly IUserRepository? _userRepository;
 
     public OperationalRestrictionService(
         RestrictionLifecycleService lifecycleService,
@@ -29,7 +30,8 @@ public class OperationalRestrictionService
         ISignatureService signatureService,
         INotificationService? notificationService = null,
         ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
-        IRestrictionEventBroadcaster? eventBroadcaster = null)
+        IRestrictionEventBroadcaster? eventBroadcaster = null,
+        IUserRepository? userRepository = null)
     {
         _lifecycleService = lifecycleService;
         _repository = repository;
@@ -40,6 +42,7 @@ public class OperationalRestrictionService
         _notificationService = notificationService;
         _cancellationAwarenessRepository = cancellationAwarenessRepository;
         _eventBroadcaster = eventBroadcaster;
+        _userRepository = userRepository;
     }
 
     /// <summary>
@@ -137,12 +140,26 @@ public class OperationalRestrictionService
 
         var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
         var events = await _transitionEventRepository.GetByOriginalRestrictionIdAsync(originalId);
+
+        // Resolve actor ids to names so the UI can show "Aktør" as a name.
+        var actorNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var actorId in events.Select(e => e.ActorId).Distinct())
+            {
+                var actor = await _userRepository.GetByIdAsync(actorId);
+                if (actor != null)
+                    actorNames[actorId] = actor.Name;
+            }
+        }
+
         dto.History = events.Select(transitionEvent => new RestrictionTransitionEventDto
         {
             Action = transitionEvent.Action.ToString(),
             FromState = transitionEvent.FromState?.ToString(),
             ToState = transitionEvent.ToState.ToString(),
             ActorId = transitionEvent.ActorId,
+            ActorName = actorNames.GetValueOrDefault(transitionEvent.ActorId),
             OccurredAt = transitionEvent.OccurredAt
         }).ToList();
 

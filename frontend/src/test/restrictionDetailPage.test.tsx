@@ -212,15 +212,61 @@ describe("RestrictionDetailPage", () => {
 
     expect(await screen.findByTestId("restriction-id")).toBeInTheDocument();
     expect(screen.getByTestId("status-badge")).toHaveTextContent("Kladde");
+    // Local line is timezone-dependent, so only the DD-MM-YYYY HH:mm:ss GMT±h
+    // shape is asserted; the UTC line is exact.
+    expect(screen.getByTestId("start-local").textContent).toMatch(
+      /^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
     expect(screen.getByTestId("start-utc")).toHaveTextContent(
-      "2026-11-01 08:00:00 UTC",
+      "01-11-2026 08:00:00 UTC",
+    );
+    expect(screen.getByTestId("end-local").textContent).toMatch(
+      /^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
     );
     expect(screen.getByTestId("end-utc")).toHaveTextContent(
-      "2026-11-02 18:30:00 UTC",
+      "02-11-2026 18:30:00 UTC",
     );
-    expect(screen.getByTestId("start-local")).toBeInTheDocument();
-    expect(screen.getByTestId("end-local")).toBeInTheDocument();
     expect(screen.getByText(/speed limit 40 km\/h/i)).toBeInTheDocument();
+  });
+
+  it("shows the actor name in the history when the API provides it", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "CreateDraft",
+          fromState: null,
+          toState: "Draft",
+          actorId: "user-1",
+          actorName: "Olivia Originator",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Aktør: Olivia Originator");
+    expect(entry).not.toHaveTextContent("user-1");
+  });
+
+  it("falls back to the actor id in the history when no name is known", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "CreateDraft",
+          fromState: null,
+          toState: "Draft",
+          actorId: "user-99",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Aktør: user-99");
   });
 
   it("shows the saved requested-changes comment to the originator after loading", async () => {

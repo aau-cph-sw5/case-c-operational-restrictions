@@ -74,6 +74,7 @@ function toHistoryEntry(raw: Record<string, unknown>) {
     fromState: typeof raw.fromState === "string" ? raw.fromState : null,
     toState: String(raw.toState ?? ""),
     actorId: String(raw.actorId ?? ""),
+    actorName: typeof raw.actorName === "string" ? raw.actorName : null,
     occurredAt: String(raw.occurredAt ?? ""),
   };
 }

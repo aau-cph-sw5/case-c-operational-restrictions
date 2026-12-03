@@ -432,7 +432,7 @@ export function RestrictionDetailPage() {
         <ReviewCommentCard comment={reviewComment} />
       )}
 
-      <RestrictionDetails restriction={restriction} />
+      <RestrictionDetails restriction={restriction} knownUsers={knownUsers} />
       {(restriction.status === "Closing" ||
         restriction.status === "CancellationApproved" ||
         (restriction.status === "OutOfForce" &&

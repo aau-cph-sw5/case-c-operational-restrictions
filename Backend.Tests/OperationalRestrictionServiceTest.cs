@@ -13,7 +13,8 @@ public class OperationalRestrictionServiceTests
 {
     private static OperationalRestrictionService CreateService(
     FakeOperationalRestrictionRepository repository,
-    FakeRestrictionTransitionEventRepository? eventRepository = null)
+    FakeRestrictionTransitionEventRepository? eventRepository = null,
+    IUserRepository? userRepository = null)
     {
         var lifecycle = new RestrictionLifecycleService(
             new IRestrictionGuard[]
@@ -34,7 +35,8 @@ public class OperationalRestrictionServiceTests
             repository,
             eventRepository ?? new FakeRestrictionTransitionEventRepository(),
             new FakeUnitOfWork(),
-            new FakeSignatureService());
+            new FakeSignatureService(),
+            userRepository: userRepository);
     }
 
     internal sealed class FakeSignatureService : ISignatureService
@@ -496,6 +498,44 @@ public class OperationalRestrictionServiceTests
             () => service.SignOriginatorAndAdvanceToPendingApprovalAsync(submitted.Id, originator));
 
         Assert.Equal(2, repo.Restrictions.Count);
+    }
+
+    [Fact]
+    public async Task HistoryEntriesIncludeActorNameWhenUserRepositoryIsAvailable()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(
+            repo,
+            userRepository: new UserRepository(TestDatabase.CreateSeededContext()));
+
+        var created = await CreateDraftAsync(service, DbSeeder.OliviaId);
+
+        // Act
+        var loaded = await service.GetByIdAsync(created.Id);
+
+        // Assert
+        var entry = Assert.Single(loaded.History);
+        Assert.Equal(DbSeeder.OliviaId, entry.ActorId);
+        Assert.Equal("Olivia Originator", entry.ActorName);
+    }
+
+    [Fact]
+    public async Task HistoryEntriesFallBackToActorIdWhenNoUserRepository()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var created = await CreateDraftAsync(service, DbSeeder.OliviaId);
+
+        // Act
+        var loaded = await service.GetByIdAsync(created.Id);
+
+        // Assert
+        var entry = Assert.Single(loaded.History);
+        Assert.Equal(DbSeeder.OliviaId, entry.ActorId);
+        Assert.Null(entry.ActorName);
     }
 
     [Fact]
