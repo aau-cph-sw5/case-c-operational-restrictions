@@ -280,7 +280,12 @@ public class OperationalRestrictionService
         {
             v.RestrictionDescription = updateRestrictionDto.RestrictionDescription;
             v.CreatedBy = updateRestrictionDto.CreatedBy;
-        });
+            v.State = RestrictionState.Draft;
+            v.ReviewerId = Guid.Empty;
+            v.ReviewDescription = string.Empty;
+            v.ApprovedForSigning = false;
+            v.AssignedOperatorsIds = new List<Guid>();
+        }, copySignatures: false);
 
         _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
 
@@ -765,9 +770,10 @@ public class OperationalRestrictionService
     // instead of updating in place.
     private async Task<OperationalRestriction> SaveAsNewVersionAsync(
         OperationalRestriction original,
-        Action<OperationalRestriction> applyChanges)
+        Action<OperationalRestriction> applyChanges,
+        bool copySignatures)
     {
-        var newVersion = CreateNextVersion(original, applyChanges);
+        var newVersion = CreateNextVersion(original, applyChanges, copySignatures);
 
         await _repository.AddAsync(newVersion);
 
@@ -776,14 +782,15 @@ public class OperationalRestrictionService
 
     private static OperationalRestriction CreateNextVersion(
         OperationalRestriction original,
-        Action<OperationalRestriction> applyChanges)
+        Action<OperationalRestriction> applyChanges,
+        bool copySignatures = true)
     {
         var now = DateTime.UtcNow;
         var newRestrictionId = Guid.NewGuid();
 
         // Signatures and files are one-to-many child rows, so each version gets
         // its own copies; reusing the original instances would re-insert them
-        // with their existing keys.
+        // with their existing keys. Content edits start a fresh approval cycle.
         var newVersion = new OperationalRestriction
         {
             RestrictionId = newRestrictionId,
@@ -794,17 +801,20 @@ public class OperationalRestrictionService
             SituationDescription = original.SituationDescription,
             RestrictionDescription = original.RestrictionDescription,
             CancellationDescription = original.CancellationDescription,
-            SignatureSheet = original.SignatureSheet
-                .Select(s => new Signature
-                {
-                    Id = Guid.NewGuid(),
-                    RequiresSignatureId = s.RequiresSignatureId,
-                    OperationalRestrictionId = newRestrictionId,
-                    SigneeId = s.SigneeId,
-                    SigneeRole = s.SigneeRole,
-                    SignedAt = s.SignedAt
-                })
-                .ToList(),
+            SignatureSheet = copySignatures
+                ? original.SignatureSheet
+                    .Select(s => new Signature
+                    {
+                        Id = Guid.NewGuid(),
+                        RequiresSignatureId = s.RequiresSignatureId,
+                        OperationalRestrictionId = newRestrictionId,
+                        RestrictionVersion = s.RestrictionVersion,
+                        SigneeId = s.SigneeId,
+                        SigneeRole = s.SigneeRole,
+                        SignedAt = s.SignedAt
+                    })
+                    .ToList()
+                : new List<Signature>(),
             State = original.State,
             StartDate = original.StartDate,
             EndDate = original.EndDate,

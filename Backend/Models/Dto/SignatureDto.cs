@@ -8,6 +8,7 @@ public class SignatureDto
     public Guid RequiresSignatureId { get; set; }
     public Guid OperationalRestrictionId { get; set; }
     public Guid SigneeId { get; set; }
+    public int RestrictionVersion { get; set; }
     public string SigneeRole { get; set; } = string.Empty;
     public DateTime SignedAt { get; set; }
 
@@ -18,6 +19,7 @@ public class SignatureDto
           RequiresSignatureId = signature.RequiresSignatureId,
           OperationalRestrictionId = signature.OperationalRestrictionId,
           SigneeId = signature.SigneeId,
+          RestrictionVersion = signature.RestrictionVersion,
           SigneeRole = signature.SigneeRole,
           SignedAt = signature.SignedAt
       };

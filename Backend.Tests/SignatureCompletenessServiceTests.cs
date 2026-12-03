@@ -94,6 +94,7 @@ public class SignatureCompletenessServiceTests
             RequiresSignatureId = Guid.NewGuid(),
             OperationalRestrictionId = restrictionId,
             SigneeId = DbSeeder.LarsId,
+            RestrictionVersion = 0,
             SigneeRole = RoleNames.Operator,
             SignedAt = signedAt
         });
@@ -122,6 +123,7 @@ public class SignatureCompletenessServiceTests
             RequiresSignatureId = Guid.NewGuid(),
             OperationalRestrictionId = draftId,
             SigneeId = DbSeeder.LarsId,
+            RestrictionVersion = 0,
             SigneeRole = RoleNames.Operator,
             SignedAt = DateTime.UtcNow
         });
@@ -132,6 +134,33 @@ public class SignatureCompletenessServiceTests
         // The draft is not a column, so its signature changes nothing.
         Assert.DoesNotContain(report.Restrictions, r => r.RestrictionId == draftId);
         Assert.Equal(report.Operators.Count * report.Restrictions.Count, report.OutstandingSignatureCount);
+    }
+
+    [Fact]
+    public async Task SignatureFromAnOlderRestrictionVersionDoesNotCountAsSigned()
+    {
+        var restriction = await _appDbContext.OperationalRestrictions
+            .SingleAsync(
+                item => item.RestrictionId == SeededActiveRestrictionIds[0],
+                cancellationToken: TestContext.Current.CancellationToken);
+        restriction.Version = 1;
+        _appDbContext.Add(new Signature
+        {
+            Id = Guid.NewGuid(),
+            RequiresSignatureId = Guid.NewGuid(),
+            OperationalRestrictionId = restriction.RestrictionId,
+            SigneeId = DbSeeder.LarsId,
+            RestrictionVersion = 0,
+            SigneeRole = RoleNames.Operator,
+            SignedAt = DateTime.UtcNow
+        });
+        await _appDbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var report = await _service.GetReportAsync();
+
+        var larsRow = report.Operators.Single(row => row.OperatorId == DbSeeder.LarsId);
+        var cell = larsRow.Cells.Single(item => item.RestrictionId == restriction.RestrictionId);
+        Assert.False(cell.IsSigned);
     }
 
     [Fact]
