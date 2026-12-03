@@ -1,9 +1,14 @@
-﻿import { useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ORNotificationCard } from "@/components/OverviewNotificationCard";
+import { getOverviewRestrictions } from "@/services/overviewApi";
+import { subscribeToRestrictionEvents } from "@/services/restrictionEventsApi";
+import { getSignatureStatuses } from "@/services/restrictionApi";
+import type { SignatureStatusDto } from "@/types/restrictionDto";
+import type { DrItem } from "@/types/overviewRestriction";
 import { isRestrictionApiError } from "@/types/restrictionApiError";
 import { AppHeader } from "../components/AppHeader";
 import { useRegister } from "../context/RegisterProvider";
@@ -28,6 +33,71 @@ export function OverviewPage() {
   >("alle");
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<string>();
+  const fetchControllerRef = useRef<AbortController | null>(null);
+
+  const loadRestrictions = useCallback(async () => {
+    fetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
+
+    try {
+      const data = await getOverviewRestrictions(controller.signal);
+      if (controller.signal.aborted) return;
+
+      setRestrictions(data);
+      setError(null);
+
+      const results = await Promise.allSettled(
+        data.map((restriction) => getSignatureStatuses(restriction.id)),
+      );
+
+      if (controller.signal.aborted) return;
+
+      const statuses: Record<string, SignatureStatusDto[]> = {};
+
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          statuses[data[index].id] = result.value;
+        }
+      });
+
+      setSignatureStatuses(statuses);
+      setLastUpdated(clockTimeNow());
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      if (isRestrictionApiError(err) && err.status === 401) {
+        setError("Du er ikke logget ind.");
+      } else {
+        setError("Driftsrestriktionerne kunne ikke hentes.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRestrictions();
+
+    const unsubscribe = subscribeToRestrictionEvents(
+      () => {
+        void loadRestrictions();
+      },
+      {
+        onReconnect: () => {
+          void loadRestrictions();
+        },
+      },
+    );
+
+    return () => {
+      unsubscribe();
+      fetchControllerRef.current?.abort();
+    };
+  }, [loadRestrictions]);
 
   const kladdeCount = restrictions.filter(
     (item) => item.category === "kladde",

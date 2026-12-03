@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Backend.Authorization;
 using Backend.Exceptions;
 using Backend.Models.DTOs;
@@ -18,15 +20,20 @@ public class RestrictionsController : ApiControllerBase
     private static readonly Action<ILogger, Exception?> LogUnexpectedError =
         LoggerMessage.Define(LogLevel.Error, new EventId(0, nameof(LogUnexpectedError)), "Unexpected error");
 
+    private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly IOperationalRestrictionService _operationalRestrictionService;
     private readonly ILogger<RestrictionsController> _logger;
+    private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
 
     public RestrictionsController(
         IOperationalRestrictionService operationalRestrictionService,
-        ILogger<RestrictionsController> logger)
+        ILogger<RestrictionsController> logger,
+        IRestrictionEventBroadcaster? eventBroadcaster = null)
     {
         _operationalRestrictionService = operationalRestrictionService;
         _logger = logger;
+        _eventBroadcaster = eventBroadcaster;
     }
 
     /// <summary>
@@ -100,6 +107,43 @@ public class RestrictionsController : ApiControllerBase
         var restrictions = await _operationalRestrictionService.GetAllAsync(CurrentUserId);
 
         return Ok(restrictions);
+    }
+
+    /// <summary>
+    /// Streams server-sent events whenever restrictions are created, transitioned, or signed.
+    /// </summary>
+    /// <response code="200">Opens a text/event-stream connection</response>
+    /// <response code="403">The user has no role granting OperationalRestriction:Read</response>
+    [HttpGet("events")]
+    [RequiresPermission(Permissions.OperationalRestrictionRead)]
+    public async Task StreamEvents(CancellationToken cancellationToken)
+    {
+        if (_eventBroadcaster is null)
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        await Response.WriteAsync(": connected\n\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
+
+        try
+        {
+            await foreach (var restrictionEvent in _eventBroadcaster.SubscribeAsync(cancellationToken))
+            {
+                var payload = JsonSerializer.Serialize(restrictionEvent, EventJsonOptions);
+                await Response.WriteAsync($"event: restriction-updated\ndata: {payload}\n\n", cancellationToken);
+                await Response.Body.FlushAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Client disconnected.
+        }
     }
 
     /// <summary>

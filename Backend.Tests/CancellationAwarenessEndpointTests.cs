@@ -283,6 +283,7 @@ public sealed class CancellationAwarenessEndpointTests : IAsyncLifetime, IDispos
                     RequiresSignatureId = Guid.NewGuid(),
                     OperationalRestrictionId = restrictionId,
                     SigneeId = signerId,
+                    RestrictionVersion = 1,
                     SigneeRole = "Test",
                     SignedAt = now.AddMinutes(-10 + index)
                 })

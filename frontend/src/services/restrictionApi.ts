@@ -53,6 +53,10 @@ function toSignature(raw: Record<string, unknown>): SignatureDto {
   return {
     signeeId: String(raw.signeeId ?? ""),
     signeeName: typeof raw.signeeName === "string" ? raw.signeeName : undefined,
+    restrictionVersion:
+      typeof raw.restrictionVersion === "number"
+        ? raw.restrictionVersion
+        : undefined,
     signeeRole:
       typeof role === "number"
         ? (numericRoles[role] ?? "Unknown")
