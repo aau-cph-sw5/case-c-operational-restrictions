@@ -12,7 +12,7 @@ const historyActionLabels: Record<string, string> = {
   CreateDraft: "Kladde oprettet",
   PendingDutyOperationsManagerApproval: "Indsendt til godkendelse",
   ReturnedForChanges: "Returneret til originator med ændringsanmodning",
-  Resubmit: "Genindsendt til godkendelse",
+  ResubmitForApproval: "Genindsendt til godkendelse",
   Approved: "Godkendt af Duty Operations Manager",
   PendingControlRoomSupervisorApproval: "Sendt videre til implementering",
   CancelledRefused: "Afvist",

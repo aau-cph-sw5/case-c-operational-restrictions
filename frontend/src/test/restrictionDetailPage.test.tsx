@@ -269,6 +269,27 @@ describe("RestrictionDetailPage", () => {
     expect(entry).toHaveTextContent("Aktør: user-99");
   });
 
+  it("labels a ResubmitForApproval history entry in Danish", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "ResubmitForApproval",
+          fromState: "ReturnedForChanges",
+          toState: "PendingDutyOperationsManagerApproval",
+          actorId: "user-1",
+          actorName: "Olivia Originator",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Genindsendt til godkendelse");
+    expect(entry).not.toHaveTextContent("ResubmitForApproval");
+  });
+
   it("shows the saved requested-changes comment to the originator after loading", async () => {
     mocks.getRestrictionById.mockResolvedValue({
       ...draft,
