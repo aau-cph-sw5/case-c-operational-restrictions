@@ -19,6 +19,7 @@ public class OperationalRestrictionService
     private readonly ISignatureService _signatureService;
     private readonly INotificationService? _notificationService;
     private readonly ICancellationAwarenessRepository? _cancellationAwarenessRepository;
+    private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
 
     public OperationalRestrictionService(
         RestrictionLifecycleService lifecycleService,
@@ -27,7 +28,8 @@ public class OperationalRestrictionService
         IUnitOfWork unitOfWork,
         ISignatureService signatureService,
         INotificationService? notificationService = null,
-        ICancellationAwarenessRepository? cancellationAwarenessRepository = null)
+        ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
+        IRestrictionEventBroadcaster? eventBroadcaster = null)
     {
         _lifecycleService = lifecycleService;
         _repository = repository;
@@ -37,6 +39,7 @@ public class OperationalRestrictionService
             ?? throw new ArgumentNullException(nameof(signatureService));
         _notificationService = notificationService;
         _cancellationAwarenessRepository = cancellationAwarenessRepository;
+        _eventBroadcaster = eventBroadcaster;
     }
 
     /// <summary>
@@ -96,6 +99,8 @@ public class OperationalRestrictionService
             restriction, RestrictionAction.CreateDraft, null, data.CreatedBy);
 
         await transaction.CommitAsync();
+
+        _eventBroadcaster?.Publish(new RestrictionEventDto("created", restriction.RestrictionId, DateTime.UtcNow));
 
         return OperationalRestrictionDto.FromOperationalRestrictionToDto(restriction);
     }
@@ -276,6 +281,8 @@ public class OperationalRestrictionService
             v.RestrictionDescription = updateRestrictionDto.RestrictionDescription;
             v.CreatedBy = updateRestrictionDto.CreatedBy;
         });
+
+        _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
 
         return OperationalRestrictionDto.FromOperationalRestrictionToDto(newVersion);
     }
@@ -711,6 +718,8 @@ public class OperationalRestrictionService
             await _notificationService.NotifyRestrictionTransitionAsync(newVersion, actorId);
 
         await transaction.CommitAsync();
+
+        _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
 
         return await CreateDtoWithHistoryAsync(newVersion);
     }

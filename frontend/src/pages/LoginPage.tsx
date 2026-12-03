@@ -36,9 +36,13 @@ export function LoginPage() {
 
     try {
       await authService.login({ email: email.trim(), password });
+      const fromPath = (
+        location.state as { from?: { pathname?: string } } | null
+      )?.from?.pathname;
       const destination =
-        (location.state as { from?: { pathname?: string } })?.from?.pathname ||
-        "/home";
+        fromPath && fromPath !== "/" && fromPath !== "/login"
+          ? fromPath
+          : "/restrictions";
       navigate(destination, { replace: true });
     } catch (err) {
       setError(

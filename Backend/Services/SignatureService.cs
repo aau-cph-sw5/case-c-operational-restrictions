@@ -10,10 +10,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Backend.Services;
 
 public class SignatureService(
-    AppDbContext appDbContext
+    AppDbContext appDbContext,
+    IRestrictionEventBroadcaster? eventBroadcaster = null
 ) : ISignatureService
 {
     private readonly AppDbContext _appDbContext = appDbContext;
+    private readonly IRestrictionEventBroadcaster? _eventBroadcaster = eventBroadcaster;
     //Midlertidigt mens der ikke er database
     private static readonly List<RequiresSignature> _requiredSignatures = [];
     //Midlertidigt mens der ikke er database
@@ -110,6 +112,10 @@ public class SignatureService(
         //dette skal opdateres i databasen
         requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
 
+        _eventBroadcaster?.Publish(new RestrictionEventDto(
+            "signed",
+            requiredSignature.OperationalRestrictionId,
+            DateTime.UtcNow));
 
         return signature;
     }
