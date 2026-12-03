@@ -60,7 +60,7 @@ describe("LoginPage", () => {
     expect(loginBtn).not.toBeDisabled();
   });
 
-  it("submits login form and navigates to /home on success", async () => {
+  it("submits login form and navigates to /restrictions on success", async () => {
     vi.spyOn(authService, "login").mockResolvedValue({
       accessToken: "mock-token",
       expiresAtUtc: "2026-12-31T23:59:59Z",
@@ -91,7 +91,9 @@ describe("LoginPage", () => {
         email: "test@metroservice.dk",
         password: "Password123!",
       });
-      expect(mockNavigate).toHaveBeenCalledWith("/home", { replace: true });
+      expect(mockNavigate).toHaveBeenCalledWith("/restrictions", {
+        replace: true,
+      });
     });
   });
 
