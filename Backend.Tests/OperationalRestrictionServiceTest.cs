@@ -413,6 +413,92 @@ public class OperationalRestrictionServiceTests
     }
 
     [Fact]
+    public async Task EditRestrictionOnReturnedForChangesKeepsStateAndReviewComment()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var originator = Guid.NewGuid();
+        var reviewer = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+        var returned = await service.ReturnForChangesAsync(submitted.Id, reviewer, "Add track section");
+
+        // Act
+        var updated = await service.EditRestrictionAsync(
+            returned.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            originator);
+
+        // Assert: the new version stays ReturnedForChanges with the comment,
+        // and can still be signed straight back into the approval queue.
+        Assert.Equal(RestrictionState.ReturnedForChanges, updated.State);
+        Assert.Equal(reviewer, updated.ReviewerId);
+        Assert.Equal("Add track section", updated.ReviewDescription);
+        Assert.Equal("Updated title", updated.Title);
+
+        await service.SignOriginatorAndAdvanceToPendingApprovalAsync(updated.Id, originator);
+
+        var latest = await service.GetByIdAsync(returned.Id);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, latest.State);
+    }
+
+    [Fact]
+    public async Task SignOriginatorFromReturnedForChangesResubmitsForApproval()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var events = new FakeRestrictionTransitionEventRepository();
+        var service = CreateService(repo, events);
+
+        var originator = Guid.NewGuid();
+        var reviewer = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+        var returned = await service.ReturnForChangesAsync(submitted.Id, reviewer, "Add track section");
+
+        // Act
+        var signature = await service.SignOriginatorAndAdvanceToPendingApprovalAsync(returned.Id, originator);
+
+        // Assert
+        Assert.Equal(originator, signature.SigneeId);
+
+        var latest = await service.GetByIdAsync(returned.Id);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, latest.State);
+        Assert.Contains(latest.Signatures, s => s.SigneeId == originator);
+
+        var resubmitEvent = events.Events[^1];
+        Assert.Equal(RestrictionAction.ResubmitForApproval, resubmitEvent.Action);
+        Assert.Equal(RestrictionState.ReturnedForChanges, resubmitEvent.FromState);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, resubmitEvent.ToState);
+        Assert.Equal(originator, resubmitEvent.ActorId);
+    }
+
+    [Fact]
+    public async Task SignOriginatorFromPendingStateIsRefused()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var originator = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationalRestrictionNotSignableException>(
+            () => service.SignOriginatorAndAdvanceToPendingApprovalAsync(submitted.Id, originator));
+
+        Assert.Equal(2, repo.Restrictions.Count);
+    }
+
+    [Fact]
     public async Task EveryTransitionEmitsAuditEventWithActorAndStates()
     {
         // Arrange

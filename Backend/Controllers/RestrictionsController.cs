@@ -207,7 +207,7 @@ public class RestrictionsController : ApiControllerBase
     /// <response code="403">The authenticated user is not the restriction originator</response>
     /// <response code="404">The operational restriction was not found</response>
     /// <response code="400">The restriction is missing required information</response>
-    /// <response code="409">The operational restriction is not in Draft state</response>
+    /// <response code="409">The operational restriction is not in Draft or ReturnedForChanges state</response>
     /// <response code="200">Returns the created immutable signature</response>
     /// <response code="403">The user has no role granting OperationalRestriction:Sign</response>
     [HttpPost("{id:guid}/sign")]
@@ -552,9 +552,9 @@ public class RestrictionsController : ApiControllerBase
                 new { error = "Only the restriction originator can provide the initial signature." });
         }
 
-        if (restriction.State != RestrictionState.Draft)
+        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
         {
-            return Conflict(new { error = "Only draft restrictions can be signed." });
+            return Conflict(new { error = "Only draft or returned-for-changes restrictions can be signed." });
         }
 
         if (IsMissingRequiredSignatureData(restriction))

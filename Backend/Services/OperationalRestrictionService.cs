@@ -172,8 +172,14 @@ public class OperationalRestrictionService
         var restriction = await _repository.GetByIdAsync(id)
             ?? throw new OperationalRestrictionNotFoundException(id);
 
-        if (restriction.State != RestrictionState.Draft)
+        // A restriction returned for changes is signed straight back into the
+        // approval queue; the lifecycle action depends on the current state.
+        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
             throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+        var action = restriction.State == RestrictionState.ReturnedForChanges
+            ? RestrictionAction.ResubmitForApproval
+            : RestrictionAction.PendingDutyOperationsManagerApproval;
 
         Signature? signature = null;
         try
@@ -182,7 +188,7 @@ public class OperationalRestrictionService
 
             await TransitionAsync(
                 id,
-                RestrictionAction.PendingDutyOperationsManagerApproval,
+                action,
                 signerId,
                 newVersion =>
                 {
@@ -305,6 +311,9 @@ public class OperationalRestrictionService
         if (endUtc.HasValue && endUtc.Value <= startUtc)
             throw new InvalidRestrictionPeriodException(startUtc, endUtc.Value);
 
+        // The state is preserved: editing a ReturnedForChanges restriction
+        // keeps it ReturnedForChanges (with the reviewer's comment), so the
+        // originator can sign it straight back into the approval queue.
         var newVersion = await SaveAsNewVersionAsync(original, v =>
         {
             v.Title = data.Title;
@@ -315,11 +324,6 @@ public class OperationalRestrictionService
             v.StartDate = startUtc;
             v.EndDate = endUtc;
             v.CreatedBy = actorId;
-            v.State = RestrictionState.Draft;
-            v.ReviewerId = Guid.Empty;
-            v.ReviewDescription = string.Empty;
-            v.ApprovedForSigning = false;
-            v.AssignedOperatorsIds = new List<Guid>();
         }, copySignatures: false);
 
         _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));

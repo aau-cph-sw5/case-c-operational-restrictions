@@ -320,6 +320,59 @@ describe("RestrictionDetailPage", () => {
     expect(await screen.findByText("Rediger kladde side")).toBeInTheDocument();
   });
 
+  it("shows both sign and edit buttons to the originator of a returned-for-changes restriction", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    renderPage();
+    await screen.findByText("restriction-1");
+
+    expect(signButton()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /rediger/i })).toBeEnabled();
+  });
+
+  it("signs a returned-for-changes restriction back into the approval queue", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    mocks.signRestriction.mockResolvedValue(signed);
+    renderPage();
+    await screen.findByText("restriction-1");
+
+    fireEvent.click(signButton()!);
+
+    expect(mocks.signRestriction).toHaveBeenCalledWith("restriction-1");
+    await waitFor(() =>
+      expect(screen.getByTestId("status-badge")).toHaveTextContent(
+        "Afventer godkendelse",
+      ),
+    );
+    expect(signButton()).not.toBeInTheDocument();
+  });
+
+  it("hides the sign button for a non-originator viewing a returned-for-changes restriction", async () => {
+    mocks.getCurrentUser.mockResolvedValue({
+      ...originator,
+      id: "someone-else",
+    });
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    renderPage();
+    await screen.findByText("restriction-1");
+
+    expect(signButton()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /rediger/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it("hides the sign button for a user who is not the originator", async () => {
     mocks.getCurrentUser.mockResolvedValue({
       ...originator,

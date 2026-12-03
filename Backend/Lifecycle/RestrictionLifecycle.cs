@@ -15,7 +15,8 @@ public enum RestrictionAction
     OperatorsArchive,
     Approved,
     PendingControlRoomSupervisorApproval,
-    Active
+    Active,
+    ResubmitForApproval
 }
 
 public sealed record RestrictionTransition(
@@ -74,6 +75,21 @@ public static class RestrictionLifecycle
                 To: RestrictionState.Draft,
                 Guards: new[]
                 {
+                    "OperationalRestrictionIdIsFound"
+                }),
+
+            // From ReturnedForChanges State directly to
+            // PendingDutyOperationsManagerApproval State when the originator
+            // signs the resubmission (same guards as signing a draft).
+            [RestrictionAction.ResubmitForApproval] = new(
+                RestrictionAction.ResubmitForApproval,
+                From: RestrictionState.ReturnedForChanges,
+                To: RestrictionState.PendingDutyOperationsManagerApproval,
+                Guards: new[]
+                {
+                    "StartDateIsFound",
+                    "DescriptionTextIsFound",
+                    "OriginatorSignatureIsFound",
                     "OperationalRestrictionIdIsFound"
                 }),
 
