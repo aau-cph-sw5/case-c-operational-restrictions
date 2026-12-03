@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { AppHeader } from "../components/AppHeader";
 import {
   NotificationCard,
   type Notification,
@@ -100,8 +99,6 @@ export function NotificationPage() {
   return (
     <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
       <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
-        <AppHeader title="Notifikationer" />
-
         <section className="shrink-0 border-b border-border/60 px-4 py-3">
           <p className="mb-3 text-base font-semibold text-[#475569]">
             {counts.unread} ulæste beskeder

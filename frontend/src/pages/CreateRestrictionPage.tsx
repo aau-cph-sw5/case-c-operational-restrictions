@@ -45,7 +45,6 @@ import type {
   RestrictionField,
   RestrictionFormValues,
 } from "../lib/restrictionValidation";
-import { AppHeader } from "../components/AppHeader";
 
 // The API returns ISO timestamps; date inputs need yyyy-MM-dd.
 function toDateInputValue(value: string | null | undefined): string {
@@ -211,7 +210,6 @@ export function CreateRestrictionPage() {
   if (isEditing && existingLoading) {
     return (
       <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
-        <AppHeader title="Rediger Kladde" />
         <p role="status" className="flex items-center gap-2 text-[#6B6B6B]">
           <LoaderCircle className="size-4 animate-spin" aria-hidden />
           Indlæser kladde...
@@ -223,7 +221,6 @@ export function CreateRestrictionPage() {
   if (isEditing && (existingError || !existingRestriction)) {
     return (
       <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
-        <AppHeader title="Rediger Kladde" />
         <Alert variant="destructive" className="w-full min-w-0">
           <AlertTitle>Kladdet kunne ikke indlæses</AlertTitle>
           <AlertDescription>
@@ -238,10 +235,6 @@ export function CreateRestrictionPage() {
 
   return (
     <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
-      <AppHeader
-        title={isEditing ? "Rediger Kladde" : "Opret ny Driftsrestriktion"}
-      />
-
       {serverErrors.length > 0 && (
         <Alert variant="destructive" className="w-full min-w-0">
           <AlertTitle>

@@ -2,7 +2,6 @@
 // Route-level screen component rendered by React Router for a specific URL.
 // Displays signature completeness across active Operational Restrictions.
 
-import { AppHeader } from "../components/AppHeader";
 import { useEffect, useState } from "react";
 import { Clock3, LoaderCircle, OctagonAlert, Search } from "lucide-react";
 import type { RestrictionApiError } from "../types/restrictionApiError";
@@ -121,15 +120,10 @@ export function SignatureOverviewPage() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-6 bg-white px-4 py-6 sm:px-6 lg:px-8">
-      <AppHeader
-        title="Signature overview"
-        subtitle="CCR employee signature status"
-      >
-        <p className="flex items-center justify-center gap-1 font-['Inter',sans-serif] text-xs text-[#6B6B6B]">
-          <Clock3 className="size-3" aria-hidden />
-          Last updated: {new Date(report.computedAt).toLocaleString()}
-        </p>
-      </AppHeader>
+      <p className="flex items-center gap-1 font-['Inter',sans-serif] text-xs text-[#6B6B6B]">
+        <Clock3 className="size-3" aria-hidden />
+        Last updated: {new Date(report.computedAt).toLocaleString()}
+      </p>
 
       <div className="grid grid-cols-2 gap-3">
         <Card className="gap-2 border border-[#E0F3FF] bg-[#EFF6FF] py-3 ring-0">
