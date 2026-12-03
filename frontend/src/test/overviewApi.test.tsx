@@ -122,4 +122,46 @@ describe("ORNotificationCard", () => {
     const badge = screen.getByText("Underskriftsstatus ukendt");
     expect(badge.className).toContain("truncate");
   });
+
+  it("shows no signature badge when the restriction has no required signatures", () => {
+    render(
+      <ORNotificationCard
+        statusKey="kladde"
+        title="Test kladde"
+        date="2026-11-01T00:00:00Z"
+        signatureStatuses={[]}
+        onSeMere={() => {}}
+      />,
+    );
+
+    expect(
+      screen.queryByText("Underskriftsstatus ukendt"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/underskrifter/i)).not.toBeInTheDocument();
+  });
+
+  it("shows the signature badge when required signature statuses exist", () => {
+    render(
+      <ORNotificationCard
+        statusKey="aktiv"
+        title="Test aktiv"
+        date="2026-11-01T00:00:00Z"
+        signatureStatuses={[
+          {
+            requiresSignatureId: "rs-1",
+            signeeId: "user-2",
+            signeeName: "Oscar Operator",
+            signeeRole: "Operator",
+            status: "PendingSignature",
+          },
+        ]}
+        onSeMere={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("Mangler underskrifter")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Underskriftsstatus ukendt"),
+    ).not.toBeInTheDocument();
+  });
 });

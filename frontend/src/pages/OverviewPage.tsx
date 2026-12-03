@@ -214,7 +214,7 @@ export function OverviewPage() {
                 statusKey={item.statusKey}
                 title={item.title}
                 date={item.date}
-                signatureStatuses={signatureStatuses[item.id] ?? []}
+                signatureStatuses={signatureStatuses[item.id]}
                 onSeMere={() => navigate(`/restrictions/${item.id}`)}
               />
             ))

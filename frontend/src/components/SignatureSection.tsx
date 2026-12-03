@@ -9,6 +9,8 @@ import { CheckCircle2, CircleX } from "lucide-react";
 
 interface SignatureSectionProps {
   signatures: SignatureDto[];
+  // undefined = the status could not be fetched ("ukendt"); an empty array =
+  // no required signatures apply to this restriction, so nothing is shown.
   signatureStatuses?: SignatureStatusDto[];
   isDraft: boolean;
   // Used as a display-name fallback when the signature only carries an id.
@@ -17,7 +19,7 @@ interface SignatureSectionProps {
 
 export function SignatureSection({
   signatures,
-  signatureStatuses = [],
+  signatureStatuses,
   knownUsers = {},
   isDraft,
 }: SignatureSectionProps) {
@@ -68,9 +70,9 @@ export function SignatureSection({
           ))}
         </ul>
       )}
-      {signatureStatuses.length === 0 ? (
+      {signatureStatuses === undefined ? (
         <p className="mt-4 text-sm text-[#6B6B6B]">Underskriftsstatus ukendt</p>
-      ) : (
+      ) : signatureStatuses.length > 0 ? (
         <div className="mt-4 space-y-2 font-['Instrument_Sans',sans-serif]">
           <h3 className="text-base font-bold text-[#2563EB]">
             Påkrævede underskrifter
@@ -111,7 +113,7 @@ export function SignatureSection({
             );
           })}
         </div>
-      )}
+      ) : null}
     </section>
   );
 }

@@ -75,6 +75,7 @@ export function RestrictionDetailPage() {
   const [signatureStatuses, setSignatureStatuses] = useState<
     SignatureStatusDto[]
   >([]);
+  const [signatureStatusesError, setSignatureStatusesError] = useState(false);
   const [cancellationAwareness, setCancellationAwareness] = useState<
     CancellationAwarenessStatusDto[]
   >([]);
@@ -131,6 +132,7 @@ export function RestrictionDetailPage() {
   useEffect(() => {
     if (!id) {
       setSignatureStatuses([]);
+      setSignatureStatusesError(false);
       return;
     }
 
@@ -138,11 +140,17 @@ export function RestrictionDetailPage() {
 
     getSignatureStatuses(id)
       .then((statuses) => {
-        if (!cancelled) setSignatureStatuses(statuses);
+        if (!cancelled) {
+          setSignatureStatuses(statuses);
+          setSignatureStatusesError(false);
+        }
       })
       .catch((error) => {
         console.error("Failed to load signature statuses:", error);
-        if (!cancelled) setSignatureStatuses([]);
+        if (!cancelled) {
+          setSignatureStatuses([]);
+          setSignatureStatusesError(true);
+        }
       });
 
     return () => {
@@ -445,7 +453,9 @@ export function RestrictionDetailPage() {
 
       <SignatureSection
         signatures={restriction.signatures}
-        signatureStatuses={signatureStatuses}
+        signatureStatuses={
+          signatureStatusesError ? undefined : signatureStatuses
+        }
         knownUsers={knownUsers}
         isDraft={restriction.status === "Draft"}
       />

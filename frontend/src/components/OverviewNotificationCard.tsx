@@ -70,7 +70,9 @@ export interface ORNotificationCardProps {
   statusKey: DRStatus;
   title: string;
   date: string;
-  signatureStatuses?: SignatureStatusDto[];
+  // undefined/null = the status could not be fetched ("ukendt"); an empty
+  // array = fetched fine, but no required signatures apply to this restriction.
+  signatureStatuses?: SignatureStatusDto[] | null;
   onSeMere?: () => void;
 }
 
@@ -78,7 +80,7 @@ export function ORNotificationCard({
   statusKey,
   title,
   date,
-  signatureStatuses = [],
+  signatureStatuses,
   onSeMere,
 }: ORNotificationCardProps) {
   const style = STATUS_STYLES[statusKey] || STATUS_STYLES.arkiv;
@@ -86,9 +88,9 @@ export function ORNotificationCard({
     statusKey === "kladde" || statusKey === "aendringer_paakraevet"
       ? "Rediger"
       : "Se mere";
-  const totalSignatures = signatureStatuses.length;
+  const totalSignatures = signatureStatuses?.length ?? 0;
 
-  const signedCount = signatureStatuses.filter(
+  const signedCount = signatureStatuses?.filter(
     (signature) => signature.status === "CompletedSignature",
   ).length;
 
@@ -108,11 +110,11 @@ export function ORNotificationCard({
           Dato: {formatDayMonthYear(date)}
         </span>
 
-        {signatureStatuses.length === 0 ? (
+        {signatureStatuses == null ? (
           <span className="rounded-full px-2.5 py-0.5 font-semibold bg-gray-200 text-gray-700 truncate">
             Underskriftsstatus ukendt
           </span>
-        ) : (
+        ) : signatureStatuses.length > 0 ? (
           <span
             className={cn(
               "rounded-full px-2.5 py-0.5 font-semibold truncate",
@@ -129,7 +131,7 @@ export function ORNotificationCard({
               ? "Alle underskrevet"
               : "Mangler underskrifter"}
           </span>
-        )}
+        ) : null}
 
         <span
           className={cn(

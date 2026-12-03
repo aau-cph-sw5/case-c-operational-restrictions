@@ -644,7 +644,32 @@ public class SignatureService(
 
     public List<SignatureStatusDto> GetSignatureStatuses(Guid operationalRestrictionId)
     {
-        var requiredSignatures = GetRequiredSignaturesByRestrictionId(operationalRestrictionId);
+        // Required signatures are keyed to the restriction version that was in
+        // force when they were created, so match every version in the chain,
+        // not just the id that was passed in.
+        var originalId = _appDbContext.OperationalRestrictions
+            .AsNoTracking()
+            .Where(restriction => restriction.RestrictionId == operationalRestrictionId)
+            .Select(restriction => (Guid?)(restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId))
+            .FirstOrDefault();
+
+        var chainIds = originalId is null || originalId == Guid.Empty
+            ? new List<Guid> { operationalRestrictionId }
+            : _appDbContext.OperationalRestrictions
+                .AsNoTracking()
+                .Where(restriction => restriction.RestrictionId == originalId
+                    || restriction.OriginalOperationalRestrictionId == originalId)
+                .Select(restriction => restriction.RestrictionId)
+                .ToList();
+
+        var requiredSignatures = _requiredSignatures
+            .Where(required => chainIds.Contains(required.OperationalRestrictionId))
+            .Concat(_appDbContext.RequiresSignatures
+                .AsNoTracking()
+                .Where(required => chainIds.Contains(required.OperationalRestrictionId)))
+            .GroupBy(required => required.Id)
+            .Select(group => group.First())
+            .ToList();
 
         var signeeIds = requiredSignatures
             .Select(required => required.SigneeId)
