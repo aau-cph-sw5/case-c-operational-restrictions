@@ -52,7 +52,8 @@ public static class DbSeeder
         (Permissions.OperationalRestrictionSign, "Sign operational restrictions"),
         (Permissions.OperationalRestrictionApprove, "Approve operational restrictions"),
         (Permissions.OperationalRestrictionRequestChanges, "Request changes to operational restrictions"),
-        (Permissions.OperationalRestrictionCancel, "Cancel operational restrictions")
+        (Permissions.OperationalRestrictionCancel, "Cancel operational restrictions"),
+        (Permissions.UserInvite, "Invite new users and assign their role")
     ];
 
     // Which permissions each role grants. Stored in the database, so this
@@ -92,7 +93,8 @@ public static class DbSeeder
             Permissions.OperationalRestrictionRead,
             Permissions.OperationalRestrictionCreate,
             Permissions.OperationalRestrictionSign,
-            Permissions.OperationalRestrictionApprove
+            Permissions.OperationalRestrictionApprove,
+            Permissions.UserInvite
         ]
     };
 

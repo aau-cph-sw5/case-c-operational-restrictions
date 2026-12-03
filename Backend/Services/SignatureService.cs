@@ -310,6 +310,11 @@ public class SignatureService(
             .ToList();
     }
 
+    public bool HasRole(Guid userId, string roleName)
+    {
+        return GetRoleNames(userId).Contains(roleName);
+    }
+
     public void DiscardUnpersistedSignature(Signature signature)
     {
         var requiredSignature = GetRequiresSignatureById(signature.RequiresSignatureId);
