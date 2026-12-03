@@ -74,6 +74,61 @@ public class RestrictionsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Updates a draft restriction. Only the originator may edit, and only while the
+    /// restriction is in Draft or ReturnedForChanges state. The edit is stored as a
+    /// new version (MET-C-021), so the previous version row is left untouched and the
+    /// overview still shows a single restriction.
+    /// </summary>
+    /// <response code="200">Returns the updated restriction (the new version)</response>
+    /// <response code="400">A required field is missing, or the end date is not after the start date</response>
+    /// <response code="403">The user is not the restriction originator, or has no role granting OperationalRestriction:Create</response>
+    /// <response code="404">The restriction was not found</response>
+    /// <response code="409">The restriction is not in Draft or ReturnedForChanges state</response>
+    [HttpPut("{id:guid}")]
+    [RequiresPermission(Permissions.OperationalRestrictionCreate)]
+    public async Task<ActionResult<OperationalRestrictionDto>> Update(Guid id, UpdateRestrictionRequest request)
+    {
+        try
+        {
+            var updated = await _operationalRestrictionService.EditRestrictionAsync(id, request, CurrentUserId);
+
+            return Ok(updated);
+        }
+        catch (OperationalRestrictionNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (NotOriginatorException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = exception.Message });
+        }
+        catch (OperationalRestrictionNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+        catch (InvalidRestrictionPeriodException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Invalid restriction period",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (MissingRequiredRestrictionFieldException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Missing required field",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+    }
+
+    /// <summary>
     /// Retrieves a restriction by its ID. Drafts can only be retrieved by their originator.
     /// </summary>
     /// <response code="200">Returns the restriction</response>

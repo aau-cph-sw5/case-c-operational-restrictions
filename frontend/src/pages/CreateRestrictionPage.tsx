@@ -1,9 +1,16 @@
 // PAGE:
 // Trin-for-trin formular til at oprette en kladde af en driftsrestriktion.
-import { useState } from "react";
+// Ved /restrictions/:id/edit bruges samme formular til at redigere en eksisterende kladde.
+import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Pencil } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  LoaderCircle,
+  Pencil,
+} from "lucide-react";
 import { cn } from "cn";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -22,7 +29,10 @@ import { authService } from "../services/authService";
 import {
   RestrictionValidationError,
   createRestriction,
+  updateRestriction,
 } from "../services/restrictionApi";
+import { useRestriction } from "../hooks/useRestriction";
+import { loadErrorMessage } from "../lib/utils/loadErrorMessage";
 import { FIELDS, STEPS } from "../lib/restrictionFields";
 import {
   DATE_RANGE_ERROR,
@@ -37,13 +47,43 @@ import type {
 } from "../lib/restrictionValidation";
 import { AppHeader } from "../components/AppHeader";
 
+// The API returns ISO timestamps; date inputs need yyyy-MM-dd.
+function toDateInputValue(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : "";
+}
+
 export function CreateRestrictionPage() {
   const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const isEditing = Boolean(id);
+  const {
+    restriction: existingRestriction,
+    loading: existingLoading,
+    error: existingError,
+  } = useRestriction(id);
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<RestrictionFormValues>(EMPTY_VALUES);
   const [errors, setErrors] = useState<FormErrors>({});
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // In edit mode the form is prefilled with the draft and opens on the
+  // review step (the last one).
+  useEffect(() => {
+    if (!existingRestriction) return;
+
+    setValues({
+      title: existingRestriction.title ?? "",
+      reference: existingRestriction.reference ?? "",
+      situationDescription: existingRestriction.situationDescription ?? "",
+      restrictionDescription: existingRestriction.restrictionDescription ?? "",
+      startDate: toDateInputValue(existingRestriction.startDate),
+      endDate: toDateInputValue(existingRestriction.endDate),
+      cancellationDescription:
+        existingRestriction.cancellationDescription ?? "",
+    });
+    setStep(STEPS.length - 1);
+  }, [existingRestriction]);
 
   const isLastStep = step === STEPS.length - 1;
   const stepFields = FIELDS.filter((field) => field.step === step);
@@ -133,22 +173,28 @@ export function CreateRestrictionPage() {
     setLoading(true);
     setServerErrors([]);
 
+    const payload = {
+      title: values.title.trim(),
+      reference: values.reference.trim() || undefined,
+      startDate: values.startDate,
+      endDate: values.endDate || null,
+      situationDescription: values.situationDescription.trim(),
+      restrictionDescription: values.restrictionDescription.trim(),
+      cancellationDescription: values.cancellationDescription.trim(),
+    };
+
     try {
-      const created = await createRestriction(
-        {
-          title: values.title.trim(),
-          reference: values.reference.trim() || undefined,
-          startDate: values.startDate,
-          endDate: values.endDate || null,
-          situationDescription: values.situationDescription.trim(),
-          restrictionDescription: values.restrictionDescription.trim(),
-          cancellationDescription: values.cancellationDescription.trim(),
-        },
-        token,
-      );
-      navigate(`/restrictions/${created.id}`, {
-        state: { notification: "Driftsrestriktion oprettet som kladde." },
-      });
+      if (isEditing && id) {
+        const updated = await updateRestriction(id, payload, token);
+        navigate(`/restrictions/${updated.id}`, {
+          state: { notification: "Kladdet er opdateret." },
+        });
+      } else {
+        const created = await createRestriction(payload, token);
+        navigate(`/restrictions/${created.id}`, {
+          state: { notification: "Driftsrestriktion oprettet som kladde." },
+        });
+      }
     } catch (err) {
       if (err instanceof RestrictionValidationError) {
         setServerErrors(err.messages);
@@ -162,13 +208,47 @@ export function CreateRestrictionPage() {
     }
   }
 
+  if (isEditing && existingLoading) {
+    return (
+      <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
+        <AppHeader title="Rediger Kladde" />
+        <p role="status" className="flex items-center gap-2 text-[#6B6B6B]">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden />
+          Indlæser kladde...
+        </p>
+      </div>
+    );
+  }
+
+  if (isEditing && (existingError || !existingRestriction)) {
+    return (
+      <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
+        <AppHeader title="Rediger Kladde" />
+        <Alert variant="destructive" className="w-full min-w-0">
+          <AlertTitle>Kladdet kunne ikke indlæses</AlertTitle>
+          <AlertDescription>
+            {existingError
+              ? loadErrorMessage(existingError)
+              : "Kladden blev ikke fundet."}
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
-      <AppHeader title="Opret ny Driftsrestriktion" />
+      <AppHeader
+        title={isEditing ? "Rediger Kladde" : "Opret ny Driftsrestriktion"}
+      />
 
       {serverErrors.length > 0 && (
         <Alert variant="destructive" className="w-full min-w-0">
-          <AlertTitle>Driftsrestriktionen kunne ikke oprettes</AlertTitle>
+          <AlertTitle>
+            {isEditing
+              ? "Kladdet kunne ikke opdateres"
+              : "Driftsrestriktionen kunne ikke oprettes"}
+          </AlertTitle>
           <AlertDescription>
             <ul className="mt-2 list-disc pl-5 font-body text-base">
               {serverErrors.map((message) => (
@@ -514,7 +594,13 @@ export function CreateRestrictionPage() {
                 disabled={loading}
                 className="gap-2 bg-primary hover:bg-primary/90 font-semibold px-5"
               >
-                {loading ? "Opretter..." : "Opret kladde"}
+                {loading
+                  ? isEditing
+                    ? "Opdaterer..."
+                    : "Opretter..."
+                  : isEditing
+                    ? "Opdater kladde"
+                    : "Opret kladde"}
                 {!loading && <Check className="size-4" />}
               </Button>
             ) : (

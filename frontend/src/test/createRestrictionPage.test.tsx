@@ -5,15 +5,24 @@ import { CreateRestrictionPage } from "../pages/CreateRestrictionPage";
 import {
   RestrictionValidationError,
   createRestriction,
+  getRestrictionById,
+  updateRestriction,
 } from "../services/restrictionApi";
 
 vi.mock("../services/restrictionApi", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../services/restrictionApi")>();
-  return { ...actual, createRestriction: vi.fn() };
+  return {
+    ...actual,
+    createRestriction: vi.fn(),
+    updateRestriction: vi.fn(),
+    getRestrictionById: vi.fn(),
+  };
 });
 
 const createMock = vi.mocked(createRestriction);
+const updateMock = vi.mocked(updateRestriction);
+const getByIdMock = vi.mocked(getRestrictionById);
 
 const created = {
   id: "abc-123",
@@ -43,6 +52,35 @@ function renderPage() {
     <MemoryRouter initialEntries={["/restrictions/new"]}>
       <Routes>
         <Route path="/restrictions/new" element={<CreateRestrictionPage />} />
+        <Route path="/restrictions/:id" element={<DetailStub />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const existingDraft = {
+  id: "abc-123",
+  originatorUserId: "user-1",
+  status: "Draft",
+  title: "Metro 101 - 2026 version",
+  reference: "REF-2026-001",
+  startDate: "2026-11-01T00:00:00Z",
+  endDate: "2026-11-02T18:30:00Z",
+  situationDescription: "Situationen",
+  restrictionDescription: "Restriktionen",
+  cancellationDescription: "Ophævelsen",
+  signatures: [],
+};
+
+function renderEditPage() {
+  return render(
+    <MemoryRouter initialEntries={["/restrictions/abc-123/edit"]}>
+      <Routes>
+        <Route path="/restrictions/new" element={<CreateRestrictionPage />} />
+        <Route
+          path="/restrictions/:id/edit"
+          element={<CreateRestrictionPage />}
+        />
         <Route path="/restrictions/:id" element={<DetailStub />} />
       </Routes>
     </MemoryRouter>,
@@ -331,5 +369,95 @@ describe("CreateRestrictionPage", () => {
     expect(titleInput).toHaveAttribute("aria-invalid", "true");
     expect(titleInput).toHaveAttribute("aria-describedby", "title-error");
     expect(screen.getByRole("alert")).toHaveTextContent("Titel er påkrævet.");
+  });
+});
+
+describe("CreateRestrictionPage in edit mode (/restrictions/:id/edit)", () => {
+  beforeEach(() => {
+    localStorage.setItem("accessToken", "test-token");
+    getByIdMock.mockResolvedValue(existingDraft as never);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it("prefills the draft, shows Rediger Kladde and starts on 5 af 5 with Opdater kladde", async () => {
+    renderEditPage();
+
+    expect(await screen.findByText("Rediger Kladde")).toBeInTheDocument();
+    expect(await screen.findByText(/5 af 5/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /opdater kladde/i }),
+    ).toBeInTheDocument();
+
+    // The review summary on the last step shows the draft's values.
+    expect(screen.getByText("Metro 101 - 2026 version")).toBeInTheDocument();
+    expect(screen.getByText("REF-2026-001")).toBeInTheDocument();
+    expect(screen.getByText("Situationen")).toBeInTheDocument();
+    expect(screen.getByText("Restriktionen")).toBeInTheDocument();
+    expect(screen.getByText("Ophævelsen")).toBeInTheDocument();
+    expect(screen.getByText("2026-11-01")).toBeInTheDocument();
+    expect(screen.getByText("2026-11-02")).toBeInTheDocument();
+
+    expect(getByIdMock).toHaveBeenCalledWith("abc-123");
+    expect(createMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("updates the draft instead of creating a new one and redirects with a notification", async () => {
+    updateMock.mockResolvedValue({
+      ...existingDraft,
+      title: "Ny titel",
+    } as never);
+    renderEditPage();
+    await screen.findByText(/5 af 5/i);
+
+    // Go to step 1 via the review summary and change the title.
+    fireEvent.click(screen.getAllByRole("button", { name: /rediger/i })[0]);
+    expect(screen.getByText(/1 af 5/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^titel/i), {
+      target: { value: "Ny titel" },
+    });
+
+    // Jump back to the review step and submit.
+    fireEvent.click(screen.getAllByRole("tab")[4]);
+    expect(screen.getByText(/5 af 5/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /opdater kladde/i }));
+
+    expect(await screen.findByText("Detaljeside")).toBeInTheDocument();
+    expect(screen.getByText("Kladdet er opdateret.")).toBeInTheDocument();
+    expect(updateMock).toHaveBeenCalledWith(
+      "abc-123",
+      expect.objectContaining({
+        title: "Ny titel",
+        reference: "REF-2026-001",
+        startDate: "2026-11-01",
+        endDate: "2026-11-02",
+        situationDescription: "Situationen",
+        restrictionDescription: "Restriktionen",
+        cancellationDescription: "Ophævelsen",
+      }),
+      "test-token",
+    );
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it("shows server validation errors above the form on 400 in edit mode", async () => {
+    updateMock.mockRejectedValue(
+      new RestrictionValidationError(["Titlen er for lang."]),
+    );
+    renderEditPage();
+    await screen.findByText(/5 af 5/i);
+    fireEvent.click(screen.getByRole("button", { name: /opdater kladde/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Titlen er for lang.",
+    );
+    expect(
+      screen.getByText("Kladdet kunne ikke opdateres"),
+    ).toBeInTheDocument();
   });
 });

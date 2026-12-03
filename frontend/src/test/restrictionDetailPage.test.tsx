@@ -82,6 +82,10 @@ function renderPage(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/restrictions/:id" element={<RestrictionDetailPage />} />
+        <Route
+          path="/restrictions/:id/edit"
+          element={<div>Rediger kladde side</div>}
+        />
       </Routes>
     </MemoryRouter>,
   );
@@ -304,11 +308,16 @@ describe("RestrictionDetailPage", () => {
     expect(signButton()).toBeInTheDocument();
   });
 
-  it("shows a temporary, disabled edit button next to sign for the originator", async () => {
+  it("shows an enabled edit button next to sign for the originator that navigates to the edit page", async () => {
     renderPage();
     await screen.findByText("restriction-1");
 
-    expect(screen.getByRole("button", { name: /rediger/i })).toBeDisabled();
+    const editButton = screen.getByRole("button", { name: /rediger/i });
+    expect(editButton).toBeEnabled();
+
+    fireEvent.click(editButton);
+
+    expect(await screen.findByText("Rediger kladde side")).toBeInTheDocument();
   });
 
   it("hides the sign button for a user who is not the originator", async () => {

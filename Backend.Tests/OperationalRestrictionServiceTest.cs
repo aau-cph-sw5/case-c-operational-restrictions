@@ -1,4 +1,5 @@
 using Backend.Data;
+using Backend.Exceptions;
 using Backend.Lifecycle;
 using Backend.Models.DTOs;
 using Backend.Models.Entities;
@@ -122,14 +123,19 @@ public class OperationalRestrictionServiceTests
             .SignatureSheet.Add(originalSignature);
 
         // Act
-        var editor = Guid.NewGuid();
-        await service.EditRestrictionAsync(
+        var startDate = DateTime.UtcNow.AddDays(1);
+        var endDate = DateTime.UtcNow.AddDays(2);
+        var updated = await service.EditRestrictionAsync(
             created.Id,
-            new OperationalRestrictionDto
-            {
-                CreatedBy = editor,
-                RestrictionDescription = "Maintenance work (updated)"
-            });
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                Reference: "REF-2026-001",
+                StartDate: startDate,
+                EndDate: endDate,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator);
 
         // Assert
         Assert.Equal(2, repo.Restrictions.Count);
@@ -145,13 +151,96 @@ public class OperationalRestrictionServiceTests
             r => r.RestrictionId != created.Id);
         Assert.Equal(created.Id, clone.OriginalOperationalRestrictionId);
         Assert.Equal(1, clone.Version);
+        Assert.Equal("Updated title", clone.Title);
+        Assert.Equal("REF-2026-001", clone.Reference);
+        Assert.Equal("Situation updated", clone.SituationDescription);
         Assert.Equal("Maintenance work (updated)", clone.RestrictionDescription);
-        Assert.Equal(editor, clone.CreatedBy);
+        Assert.Equal("Cancellation updated", clone.CancellationDescription);
+        Assert.Equal(startDate, clone.StartDate);
+        Assert.Equal(endDate, clone.EndDate);
+        Assert.Equal(creator, clone.CreatedBy);
         Assert.Equal(RestrictionState.Draft, clone.State);
         Assert.Empty(clone.SignatureSheet);
         Assert.Contains(originalSignature, original.SignatureSheet);
 
+        Assert.Equal(clone.RestrictionId, updated.Id);
+        Assert.Equal("Updated title", updated.Title);
+
         Assert.False(repo.UpdateWasCalled);
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsWhenActorIsNotOriginator()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<NotOriginatorException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            Guid.NewGuid()));
+
+        Assert.Single(repo.Restrictions);
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsWhenRestrictionIsNotDraft()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+        await service.SubmitForApprovalAsync(created.Id, creator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationalRestrictionNotSignableException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator));
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsOnInvalidPeriod()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+
+        var startDate = DateTime.UtcNow.AddDays(2);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidRestrictionPeriodException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: startDate,
+                EndDate: startDate.AddHours(-1),
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator));
+
+        Assert.Single(repo.Restrictions);
     }
 
     [Fact]

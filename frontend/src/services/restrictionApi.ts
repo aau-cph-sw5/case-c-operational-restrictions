@@ -142,6 +142,40 @@ export async function createRestriction(
   return response.json();
 }
 
+// PUT /api/restrictions/{id}
+// Updates a draft restriction in place of creating a new one. The backend
+// stores the edit as a new version row and returns it.
+export async function updateRestriction(
+  id: string,
+  request: CreateRestrictionRequest,
+  token?: string,
+): Promise<RestrictionDto> {
+  const authToken = token ?? getStoredToken();
+  const response = await fetch(`/api/restrictions/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
+    body: JSON.stringify(request),
+  });
+
+  if (response.status === 400) {
+    throw new RestrictionValidationError(
+      await readValidationMessages(response),
+    );
+  }
+
+  if (!response.ok) {
+    throw createApiError(
+      response.status,
+      `Could not update restriction (HTTP ${response.status}).`,
+    );
+  }
+
+  return toRestriction(await response.json());
+}
+
 // GET /api/restrictions/{id}
 export async function getRestrictionById(id: string): Promise<RestrictionDto> {
   const response = await fetch(`/api/restrictions/${encodeURIComponent(id)}`, {

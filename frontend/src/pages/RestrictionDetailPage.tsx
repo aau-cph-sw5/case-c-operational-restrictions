@@ -20,7 +20,7 @@ import {
 } from "@/lib/utils/signErrorMessages.ts";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { SignatureSection } from "../components/SignatureSection";
 import {
   type CancellationStep,
@@ -71,6 +71,7 @@ export function RestrictionDetailPage() {
   const { id } = useParams<{ id: string }>();
 
   const location = useLocation();
+  const navigate = useNavigate();
   const [signatureStatuses, setSignatureStatuses] = useState<
     SignatureStatusDto[]
   >([]);
@@ -477,6 +478,7 @@ export function RestrictionDetailPage() {
         canSign={canSign}
         signing={signing}
         onSign={handleSign}
+        onEdit={() => navigate(`/restrictions/${restriction.id}/edit`)}
         canApprove={canApprove}
         approving={approving}
         onApprove={handleApprove}

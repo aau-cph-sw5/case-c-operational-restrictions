@@ -268,18 +268,53 @@ public class OperationalRestrictionService
     }
 
     // Versioned audit trail per MET-C-021: edits insert a new version row
-    // instead of updating in place.
+    // instead of updating in place. Only the originator may edit, and only
+    // while the restriction is still editable (Draft or ReturnedForChanges).
     public async Task<OperationalRestrictionDto> EditRestrictionAsync(
         Guid id,
-        OperationalRestrictionDto updateRestrictionDto)
+        UpdateRestrictionRequest data,
+        Guid actorId)
     {
-        var original = await GetRestrictionOrThrowAsync(id);
+        // Resolve the latest version so an edit never forks the history.
+        var original = await GetLatestRestrictionOrThrowAsync(id);
 
-        // TODO : restrict editing to Draft/ReturnedForChanges states.
+        if (original.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
+            throw new OperationalRestrictionNotSignableException(id, original.State.ToString());
+
+        if (original.OriginatorUserId != actorId)
+            throw new NotOriginatorException(id, actorId);
+
+        if (string.IsNullOrWhiteSpace(data.Title))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.Title));
+
+        if (!data.StartDate.HasValue || data.StartDate.Value == default)
+            throw new MissingRequiredRestrictionFieldException(nameof(data.StartDate));
+
+        if (string.IsNullOrWhiteSpace(data.SituationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.SituationDescription));
+
+        if (string.IsNullOrWhiteSpace(data.RestrictionDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.RestrictionDescription));
+
+        if (string.IsNullOrWhiteSpace(data.CancellationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.CancellationDescription));
+
+        var startUtc = ToUtc(data.StartDate.Value);
+        DateTime? endUtc = data.EndDate.HasValue ? ToUtc(data.EndDate.Value) : null;
+
+        if (endUtc.HasValue && endUtc.Value <= startUtc)
+            throw new InvalidRestrictionPeriodException(startUtc, endUtc.Value);
+
         var newVersion = await SaveAsNewVersionAsync(original, v =>
         {
-            v.RestrictionDescription = updateRestrictionDto.RestrictionDescription;
-            v.CreatedBy = updateRestrictionDto.CreatedBy;
+            v.Title = data.Title;
+            v.Reference = data.Reference;
+            v.SituationDescription = data.SituationDescription;
+            v.RestrictionDescription = data.RestrictionDescription;
+            v.CancellationDescription = data.CancellationDescription;
+            v.StartDate = startUtc;
+            v.EndDate = endUtc;
+            v.CreatedBy = actorId;
             v.State = RestrictionState.Draft;
             v.ReviewerId = Guid.Empty;
             v.ReviewDescription = string.Empty;
@@ -289,7 +324,7 @@ public class OperationalRestrictionService
 
         _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
 
-        return OperationalRestrictionDto.FromOperationalRestrictionToDto(newVersion);
+        return await CreateDtoWithHistoryAsync(newVersion);
     }
 
     public async Task<OperationalRestrictionDto> ApproveRestrictionAsync(
