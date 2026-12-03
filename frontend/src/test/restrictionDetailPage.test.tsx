@@ -86,6 +86,7 @@ function renderPage(
           path="/restrictions/:id/edit"
           element={<div>Rediger kladde side</div>}
         />
+        <Route path="/restrictions" element={<div>DR Liste</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -105,10 +106,47 @@ describe("RestrictionDetailPage", () => {
 
   it("fetches only the requested restriction by id", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(mocks.getRestrictionById).toHaveBeenCalledTimes(1);
     expect(mocks.getRestrictionById).toHaveBeenCalledWith("restriction-1");
+  });
+
+  it("shows the title as the big heading and the id as small text under Ref", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      title: "Sporarbejde ved Nørreport",
+      reference: "REF-2026-001",
+    });
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Sporarbejde ved Nørreport");
+    expect(screen.getByTestId("restriction-header-title")).toBe(heading);
+    // break-words wraps at spaces; break-all would split words mid-string.
+    expect(heading.className).toContain("break-words");
+    expect(heading.className).not.toContain("break-all");
+
+    expect(screen.getByText(/Ref:/)).toHaveTextContent("REF-2026-001");
+    const idLine = screen.getByTestId("restriction-id");
+    expect(idLine).toHaveTextContent("restriction-1");
+    expect(idLine.className).toContain("text-xs");
+  });
+
+  it("falls back to the id as heading when the restriction has no title", async () => {
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("restriction-1");
+  });
+
+  it("navigates to the restrictions list when clicking Tilbage", async () => {
+    renderPage();
+    await screen.findByTestId("restriction-id");
+
+    fireEvent.click(screen.getByRole("button", { name: /^tilbage$/i }));
+
+    expect(await screen.findByText("DR Liste")).toBeInTheDocument();
   });
 
   it("keeps final cancellation blocked until awareness status is refreshed", async () => {
@@ -172,7 +210,7 @@ describe("RestrictionDetailPage", () => {
   it("renders id, state badge, dates in local and UTC, and description", async () => {
     renderPage();
 
-    expect(await screen.findByText("restriction-1")).toBeInTheDocument();
+    expect(await screen.findByTestId("restriction-id")).toBeInTheDocument();
     expect(screen.getByTestId("status-badge")).toHaveTextContent("Kladde");
     expect(screen.getByTestId("start-utc")).toHaveTextContent(
       "2026-11-01 08:00:00 UTC",
@@ -199,7 +237,7 @@ describe("RestrictionDetailPage", () => {
 
   it("does not show a requested-changes notice for a draft", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(
       screen.queryByTestId("requested-changes-notice"),
@@ -217,7 +255,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Please add the affected track section.",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(
       screen.queryByTestId("requested-changes-notice"),
@@ -264,7 +302,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Old comment",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.queryByTestId("review-comment")).not.toBeInTheDocument();
   });
@@ -303,14 +341,14 @@ describe("RestrictionDetailPage", () => {
 
   it("shows the sign button for the originator of a draft", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).toBeInTheDocument();
   });
 
   it("shows an enabled edit button next to sign for the originator that navigates to the edit page", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     const editButton = screen.getByRole("button", { name: /rediger/i });
     expect(editButton).toBeEnabled();
@@ -327,7 +365,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Please add the affected track section.",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /rediger/i })).toBeEnabled();
@@ -341,7 +379,7 @@ describe("RestrictionDetailPage", () => {
     });
     mocks.signRestriction.mockResolvedValue(signed);
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     fireEvent.click(signButton()!);
 
@@ -365,7 +403,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Please add the affected track section.",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).not.toBeInTheDocument();
     expect(
@@ -379,7 +417,7 @@ describe("RestrictionDetailPage", () => {
       id: "someone-else",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).not.toBeInTheDocument();
   });
@@ -400,7 +438,7 @@ describe("RestrictionDetailPage", () => {
       }),
     );
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     fireEvent.click(signButton()!);
 
@@ -429,7 +467,7 @@ describe("RestrictionDetailPage", () => {
       .mockResolvedValueOnce(draft)
       .mockResolvedValueOnce(signed);
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     fireEvent.click(signButton()!);
 
@@ -526,7 +564,7 @@ describe("RestrictionDetailPage", () => {
 
     it("shows approval only to a non-originator duty operations manager", async () => {
       const { unmount } = renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(approveButton()).toBeInTheDocument();
       unmount();
@@ -538,7 +576,7 @@ describe("RestrictionDetailPage", () => {
       });
       mocks.getRestrictionById.mockResolvedValue(pendingApproval);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(approveButton()).not.toBeInTheDocument();
     });
@@ -546,7 +584,7 @@ describe("RestrictionDetailPage", () => {
     it("signs approval and moves the restriction to implementation approval", async () => {
       mocks.approveRestriction.mockResolvedValue(pendingImplementation);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(approveButton()!);
 
@@ -567,7 +605,7 @@ describe("RestrictionDetailPage", () => {
     it("shows server authorization failures without changing pending state", async () => {
       mocks.approveRestriction.mockRejectedValue(apiError(403));
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(approveButton()!);
 
@@ -590,7 +628,7 @@ describe("RestrictionDetailPage", () => {
     async (status, message) => {
       mocks.signRestriction.mockRejectedValue(apiError(status));
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(signButton()!);
 
@@ -621,7 +659,7 @@ describe("RestrictionDetailPage", () => {
       endDate: null,
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.getByTestId("end-local")).toHaveTextContent("–");
     expect(screen.queryByTestId("end-utc")).not.toBeInTheDocument();
@@ -632,7 +670,7 @@ describe("RestrictionDetailPage", () => {
       pathname: "/restrictions/restriction-1",
       state: { notification: "Driftsrestriktion oprettet som kladde." },
     });
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.getByTestId("navigation-notification")).toHaveTextContent(
       "Driftsrestriktion oprettet som kladde.",
@@ -665,7 +703,7 @@ describe("RestrictionDetailPage", () => {
 
     it("shows the sign-for-implementation button to a control room supervisor", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(signForImplementationButton()).toBeEnabled();
       expect(screen.getByTestId("status-badge")).toHaveTextContent(
@@ -679,7 +717,7 @@ describe("RestrictionDetailPage", () => {
         roles: ["Operator"],
       });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(signForImplementationButton()).not.toBeInTheDocument();
     });
@@ -700,7 +738,7 @@ describe("RestrictionDetailPage", () => {
         }),
       );
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(signForImplementationButton()!);
 
@@ -740,7 +778,7 @@ describe("RestrictionDetailPage", () => {
       async (status, message) => {
         mocks.signForImplementation.mockRejectedValue(apiError(status));
         renderPage();
-        await screen.findByText("restriction-1");
+        await screen.findByTestId("restriction-id");
 
         fireEvent.click(signForImplementationButton()!);
 
@@ -779,7 +817,7 @@ describe("RestrictionDetailPage", () => {
 
     it("shows the request-changes form to a DOM for a pending restriction", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(commentField()).toBeInTheDocument();
       expect(requestButton()).toBeEnabled();
@@ -788,7 +826,7 @@ describe("RestrictionDetailPage", () => {
     it("hides the form from the originator", async () => {
       mocks.getCurrentUser.mockResolvedValue(originator);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
@@ -796,7 +834,7 @@ describe("RestrictionDetailPage", () => {
     it("hides the form from a user whose role is not DOM", async () => {
       mocks.getCurrentUser.mockResolvedValue({ ...dom, roles: ["Operator"] });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
@@ -807,14 +845,14 @@ describe("RestrictionDetailPage", () => {
         status: "Approved",
       });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
 
     it("requires a comment before sending", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.change(commentField(), { target: { value: "   " } });
       fireEvent.click(requestButton()!);
@@ -829,7 +867,7 @@ describe("RestrictionDetailPage", () => {
     it("sends the comment, shows success and the returned status", async () => {
       mocks.requestChanges.mockResolvedValue(returned);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.change(commentField(), {
         target: { value: "Add the affected track section." },
@@ -858,7 +896,7 @@ describe("RestrictionDetailPage", () => {
       async (status, message) => {
         mocks.requestChanges.mockRejectedValue(apiError(status));
         renderPage();
-        await screen.findByText("restriction-1");
+        await screen.findByTestId("restriction-id");
 
         fireEvent.change(commentField(), { target: { value: "Fix it" } });
         fireEvent.click(requestButton()!);

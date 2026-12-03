@@ -11,7 +11,7 @@ export function TemporaryBackButton() {
   return (
     <Button
       variant="ghost"
-      onClick={() => navigate("/home")}
+      onClick={() => navigate("/restrictions")}
       className="-ml-2 gap-1 self-start font-['Inter_Variable','Inter',sans-serif] text-base font-medium text-[#2563EB] hover:text-[#2563EB]"
     >
       <ChevronLeft aria-hidden />
