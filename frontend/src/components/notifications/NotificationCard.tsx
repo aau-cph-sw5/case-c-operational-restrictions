@@ -34,7 +34,9 @@ export function NotificationCard({
     <article
       className={cn(
         "rounded-xl border bg-white p-3 text-foreground",
-        notification.unread ? "border-[#93C5FD] bg-[#EFF6FF]" : "border-border/60",
+        notification.unread
+          ? "border-[#93C5FD] bg-[#EFF6FF]"
+          : "border-border/60",
       )}
     >
       <div className="grid grid-cols-[28px_minmax(0,1fr)_auto_10px] items-center gap-1.5">
@@ -45,7 +47,8 @@ export function NotificationCard({
               "border-[#F59E0B] bg-[#FEF3C7] text-[#B45309]",
             iconType === "system" &&
               "border-[#22C55E] bg-[#DCFCE7] text-[#15803D]",
-            iconType === "info" && "border-[#9CA3AF] bg-[#E5E7EB] text-[#6B7280]",
+            iconType === "info" &&
+              "border-[#9CA3AF] bg-[#E5E7EB] text-[#6B7280]",
           )}
           aria-label={
             notification.required

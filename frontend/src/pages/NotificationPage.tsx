@@ -120,7 +120,10 @@ export function NotificationPage() {
               {error}
             </p>
           ) : isLoading ? (
-            <p role="status" className="py-16 text-center text-muted-foreground">
+            <p
+              role="status"
+              className="py-16 text-center text-muted-foreground"
+            >
               Henter notifikationer ...
             </p>
           ) : visibleNotifications.length === 0 ? (

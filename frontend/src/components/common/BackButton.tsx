@@ -25,7 +25,10 @@ export function BackButton(props: BackButtonProps) {
   return <NavigatingBackButton {...props} />;
 }
 
-function NavigatingBackButton({ to = "/restrictions", ...props }: BackButtonProps) {
+function NavigatingBackButton({
+  to = "/restrictions",
+  ...props
+}: BackButtonProps) {
   const navigate = useNavigate();
   return <BackButtonView {...props} onClick={() => navigate(to)} />;
 }
