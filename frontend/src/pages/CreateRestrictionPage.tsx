@@ -41,9 +41,9 @@ function toDateInputValue(value: string | null | undefined): string {
 // Shared page shell, matching OverviewPage/NotificationPage: a centered
 // white column on the app background that leaves room for the bottom nav.
 const pageShellClasses =
-  "flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none";
+  "flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none";
 const pageColumnClasses =
-  "flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl";
+  "flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl";
 
 export function CreateRestrictionPage() {
   const navigate = useNavigate();

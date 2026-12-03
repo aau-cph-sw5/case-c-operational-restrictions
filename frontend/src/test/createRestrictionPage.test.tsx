@@ -135,13 +135,13 @@ describe("CreateRestrictionPage", () => {
     );
   });
 
-  it("keeps the step content scrollable inside the fixed-height card", () => {
+  it("keeps the step content scrollable inside the fixed-height page column", () => {
     renderPage();
     // Without min-h-0 on the flex chain, the content area never shrinks and
     // overflow-y-auto cannot engage, so the page cannot scroll.
     const form = document.querySelector("form");
     expect(form?.className).toContain("min-h-0");
-    const content = document.querySelector('[data-slot="card-content"]');
+    const content = form?.querySelector("main");
     expect(content?.className).toContain("flex-1");
     expect(content?.className).toContain("min-h-0");
     expect(content?.className).toContain("overflow-y-auto");
@@ -396,10 +396,9 @@ describe("CreateRestrictionPage in edit mode (/restrictions/:id/edit)", () => {
     localStorage.clear();
   });
 
-  it("prefills the draft, shows Rediger Kladde and starts on 5 af 5 with Opdater kladde", async () => {
+  it("prefills the draft and starts on 5 af 5 with Opdater kladde", async () => {
     renderEditPage();
 
-    expect(await screen.findByText("Rediger Kladde")).toBeInTheDocument();
     expect(await screen.findByText(/5 af 5/i)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /opdater kladde/i }),

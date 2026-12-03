@@ -108,7 +108,11 @@ export function RequiredSignaturesGate({
 
   return (
     <>
-      <div aria-hidden={blocked} inert={blocked}>
+      <div
+        aria-hidden={blocked}
+        inert={blocked}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {children}
       </div>
 

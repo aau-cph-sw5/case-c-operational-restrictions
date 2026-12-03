@@ -125,8 +125,8 @@ export function OverviewPage() {
   }, [filteredItems]);
 
   return (
-    <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
-      <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
+    <div className="flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
+      <div className="flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
         {/* Filters */}
         <section className="flex shrink-0 flex-col gap-2.5 border-b border-border/60 px-4 py-3">
           {/* Subheader Filter Tabs*/}
