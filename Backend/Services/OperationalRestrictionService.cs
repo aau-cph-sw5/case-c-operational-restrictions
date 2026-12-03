@@ -163,6 +163,32 @@ public class OperationalRestrictionService
             OccurredAt = transitionEvent.OccurredAt
         }).ToList();
 
+        // Resolve signee ids to names so the UI can show who signed, not just an id.
+        var signeeIds = dto.Signatures
+            .Select(signature => signature.SigneeId)
+            .Concat(dto.OriginatorSignature == null
+                ? Enumerable.Empty<Guid>()
+                : new[] { dto.OriginatorSignature.SigneeId })
+            .Distinct();
+
+        var signeeNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var signeeId in signeeIds)
+            {
+                var signee = await _userRepository.GetByIdAsync(signeeId);
+                if (signee != null)
+                    signeeNames[signeeId] = signee.Name;
+            }
+        }
+
+        foreach (var signature in dto.Signatures)
+            signature.SigneeName = signeeNames.GetValueOrDefault(signature.SigneeId) ?? string.Empty;
+
+        if (dto.OriginatorSignature != null)
+            dto.OriginatorSignature.SigneeName =
+                signeeNames.GetValueOrDefault(dto.OriginatorSignature.SigneeId) ?? string.Empty;
+
         return dto;
     }
 
