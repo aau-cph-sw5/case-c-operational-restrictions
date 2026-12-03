@@ -135,6 +135,18 @@ describe("CreateRestrictionPage", () => {
     );
   });
 
+  it("keeps the step content scrollable inside the fixed-height card", () => {
+    renderPage();
+    // Without min-h-0 on the flex chain, the content area never shrinks and
+    // overflow-y-auto cannot engage, so the page cannot scroll.
+    const form = document.querySelector("form");
+    expect(form?.className).toContain("min-h-0");
+    const content = document.querySelector('[data-slot="card-content"]');
+    expect(content?.className).toContain("flex-1");
+    expect(content?.className).toContain("min-h-0");
+    expect(content?.className).toContain("overflow-y-auto");
+  });
+
   it("blocks Fortsæt while titel is empty", () => {
     renderPage();
     click(/fortsæt|næste/i);

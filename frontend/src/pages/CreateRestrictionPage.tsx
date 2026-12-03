@@ -264,7 +264,7 @@ export function CreateRestrictionPage() {
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="flex flex-col flex-1 w-full min-w-0 max-w-full"
+        className="flex min-h-0 flex-col flex-1 w-full min-w-0 max-w-full"
       >
         <Card className="flex min-h-0 h-full w-full min-w-0 max-w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
           <CardHeader className="shrink-0 space-y-3 pb-3 border-b border-border/40 w-full min-w-0 max-w-full overflow-hidden">
@@ -338,7 +338,7 @@ export function CreateRestrictionPage() {
             </div>
           </CardHeader>
 
-          <CardContent className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 space-y-5 text-left py-4 px-6">
+          <CardContent className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden min-w-0 space-y-5 text-left py-4 px-6">
             {stepFields.map((field) => {
               const errorId = `${field.name}-error`;
               const helperId = `${field.name}-helper`;
