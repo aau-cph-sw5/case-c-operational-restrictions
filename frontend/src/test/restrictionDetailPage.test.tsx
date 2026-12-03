@@ -390,14 +390,19 @@ describe("RestrictionDetailPage", () => {
     expect(screen.queryByTestId("signature-block")).not.toBeInTheDocument();
   });
 
-  it("shows signer, role and UTC timestamp for an existing signature", async () => {
+  it("shows signer, role and local GMT timestamp for an existing signature", async () => {
     mocks.getRestrictionById.mockResolvedValue(signed);
     renderPage();
 
     const block = await screen.findByTestId("signature-block");
     expect(block).toHaveTextContent("Olivia Originator");
     expect(block).toHaveTextContent("Originator");
-    expect(block).toHaveTextContent("2026-10-22 09:05:07 UTC");
+    // Local GMT line, timezone-dependent: only the DD-MM-YYYY HH:mm:ss GMT±h
+    // shape is asserted.
+    expect(block.textContent).toMatch(
+      /\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
+    expect(block.textContent).not.toContain("UTC");
     expect(
       screen.queryByText("Ikke underskrevet kladde"),
     ).not.toBeInTheDocument();
@@ -524,7 +529,9 @@ describe("RestrictionDetailPage", () => {
     );
     const block = screen.getByTestId("signature-block");
     expect(block).toHaveTextContent("Olivia Originator");
-    expect(block).toHaveTextContent("2026-10-22 09:05:07 UTC");
+    expect(block.textContent).toMatch(
+      /\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
     expect(signButton()).not.toBeInTheDocument();
   });
 

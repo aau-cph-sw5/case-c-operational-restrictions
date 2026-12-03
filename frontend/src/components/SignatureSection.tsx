@@ -1,6 +1,6 @@
 // COMPONENT:
 // Reusable UI building blocks (e.g. Buttons, Cards)
-import { formatUtc } from "../lib/dateFormat";
+import { formatLocalDash } from "../lib/dateFormat";
 import { restrictionTexts as t } from "../lib/restrictionTexts";
 import type { SignatureDto, SignatureStatusDto } from "../types/restrictionDto";
 import { RestrictionInfoCard } from "./RestrictionInfoCard";
@@ -62,7 +62,7 @@ export function SignatureSection({
                 <p className="text-[20px] font-normal text-[#6B6B6B]">
                   {t.signedAt}:{" "}
                   <span className="text-black">
-                    {formatUtc(signature.signedAt)}
+                    {formatLocalDash(signature.signedAt)}
                   </span>
                 </p>
               </RestrictionInfoCard>
