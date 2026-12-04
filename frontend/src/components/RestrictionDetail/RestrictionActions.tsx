@@ -9,6 +9,7 @@ interface RestrictionActionsProps {
   canSign: boolean;
   signing: boolean;
   onSign: () => void;
+  onEdit: () => void;
   canApprove: boolean;
   approving: boolean;
   onApprove: () => void;
@@ -51,6 +52,7 @@ export function RestrictionActions({
   canSign,
   signing,
   onSign,
+  onEdit,
   canApprove,
   approving,
   onApprove,
@@ -97,10 +99,9 @@ export function RestrictionActions({
             {t.sign}
           </RestrictionActionButton>
 
-          {/* TEMPORARY: edit flow is not implemented yet. */}
           <RestrictionActionButton
-            disabled
-            title={t.editComingSoon}
+            onClick={onEdit}
+            title={t.editDraft}
             icon={<FilePen className="size-4" aria-hidden />}
           >
             {t.edit}

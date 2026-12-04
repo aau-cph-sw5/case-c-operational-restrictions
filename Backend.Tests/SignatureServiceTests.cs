@@ -338,4 +338,38 @@ public class SignatureServiceTests
 
         Assert.Empty(result);
     }
+
+    [Fact]
+    public void GetSignatureStatusesResolvesTheWholeVersionChain()
+    {
+        // Required signatures are keyed to the version that was in force when
+        // they were created; querying by a newer version id must still find them.
+        var originalId = CreateTestRestriction(version: 0);
+        var newerVersionId = Guid.NewGuid();
+        var template = _appDbContext.OperationalRestrictions.First(r => r.RestrictionId == originalId);
+        _appDbContext.OperationalRestrictions.Add(new OperationalRestriction
+        {
+            RestrictionId = newerVersionId,
+            OriginatorUserId = template.OriginatorUserId,
+            CreatedBy = template.CreatedBy,
+            State = RestrictionState.PendingCancellation,
+            StartDate = template.StartDate,
+            EndDate = template.EndDate,
+            CreatedAt = DateTime.UtcNow,
+            Title = template.Title,
+            SituationDescription = template.SituationDescription,
+            RestrictionDescription = template.RestrictionDescription,
+            CancellationDescription = template.CancellationDescription,
+            Version = 1,
+            OriginalOperationalRestrictionId = originalId
+        });
+        _appDbContext.SaveChanges();
+
+        var required = _service.CreateRequiredSignatures(originalId);
+
+        var result = _service.GetSignatureStatuses(newerVersionId);
+
+        Assert.Equal(required.Count, result.Count);
+        Assert.All(result, status => Assert.Equal("PendingSignature", status.Status));
+    }
 }

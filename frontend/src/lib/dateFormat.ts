@@ -21,6 +21,44 @@ export function formatUtc(value?: string | null): string {
   );
 }
 
+// "GMT+1" style offset of the browser timezone at the given instant, e.g.
+// "GMT+1" (winter) / "GMT+2" (summer) for Europe/Copenhagen, "GMT+0" for UTC.
+function gmtOffsetLabel(date: Date): string {
+  const offsetMinutes = -date.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const abs = Math.abs(offsetMinutes);
+  const hours = Math.floor(abs / 60);
+  const minutes = abs % 60;
+  return `GMT${sign}${hours}${minutes ? `:${pad(minutes)}` : ""}`;
+}
+
+// DD-MM-YYYY HH:mm:ss with browser-local time and GMT offset,
+// e.g. "01-11-2026 09:00:00 GMT+1"
+export function formatLocalDash(value?: string | null): string {
+  if (!value || value === "null") return "–";
+  const date = parseApiDate(value);
+  if (Number.isNaN(date.getTime())) return "Invalid date";
+
+  return (
+    `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} ` +
+    gmtOffsetLabel(date)
+  );
+}
+
+// DD-MM-YYYY HH:mm:ss UTC, e.g. "22-10-2026 09:05:07 UTC". The backend stores
+// dates as UTC, so the UTC day is the day that was entered.
+export function formatDateTimeDash(value?: string | null): string {
+  if (!value || value === "null") return "–";
+  const date = parseApiDate(value);
+  if (Number.isNaN(date.getTime())) return "Invalid date";
+
+  return (
+    `${pad(date.getUTCDate())}-${pad(date.getUTCMonth() + 1)}-${date.getUTCFullYear()} ` +
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())} UTC`
+  );
+}
+
 // DD/MM/YYYY in browser-local time, e.g. "22/10/2026"
 export function formatDayMonthYear(value?: string | null): string {
   if (!value || value === "null") return "–";

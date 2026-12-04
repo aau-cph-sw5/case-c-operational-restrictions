@@ -10,7 +10,8 @@ export type DRStatus =
   | "afventer_implementering"
   | "afventer_godkendelse"
   | "arkiv"
-  | "kladde";
+  | "kladde"
+  | "aendringer_paakraevet";
 
 interface StatusStyle {
   bgHex: string;
@@ -57,13 +58,21 @@ export const STATUS_STYLES: Record<DRStatus, StatusStyle> = {
     statusLabel: "Kladde",
     statusTextColor: "text-[#1E40AF]",
   },
+  aendringer_paakraevet: {
+    bgHex: "#FEF3C7", // Returned for changes yellow
+    borderColor: "border-[#FDE68A]",
+    statusLabel: "Ændringer Påkrævet",
+    statusTextColor: "text-[#92400E]",
+  },
 };
 
 export interface ORNotificationCardProps {
   statusKey: DRStatus;
   title: string;
   date: string;
-  signatureStatuses?: SignatureStatusDto[];
+  // undefined/null = the status could not be fetched ("ukendt"); an empty
+  // array = fetched fine, but no required signatures apply to this restriction.
+  signatureStatuses?: SignatureStatusDto[] | null;
   onSeMere?: () => void;
 }
 
@@ -71,14 +80,17 @@ export function ORNotificationCard({
   statusKey,
   title,
   date,
-  signatureStatuses = [],
+  signatureStatuses,
   onSeMere,
 }: ORNotificationCardProps) {
   const style = STATUS_STYLES[statusKey] || STATUS_STYLES.arkiv;
-  const buttonText = statusKey === "kladde" ? "Rediger" : "Se mere";
-  const totalSignatures = signatureStatuses.length;
+  const buttonText =
+    statusKey === "kladde" || statusKey === "aendringer_paakraevet"
+      ? "Rediger"
+      : "Se mere";
+  const totalSignatures = signatureStatuses?.length ?? 0;
 
-  const signedCount = signatureStatuses.filter(
+  const signedCount = signatureStatuses?.filter(
     (signature) => signature.status === "CompletedSignature",
   ).length;
 
@@ -90,19 +102,22 @@ export function ORNotificationCard({
         style.borderColor,
       )}
     >
-      <div className="flex items-center justify-between text-xs font-medium">
-        <span className="text-muted-foreground font-semibold">
+      {/* The middle badge may truncate so the row never overflows: with
+          justify-between, overflow packs all items from the left and the
+          status label loses its right anchor. */}
+      <div className="flex items-center justify-between gap-2 text-xs font-medium">
+        <span className="text-muted-foreground font-semibold shrink-0 whitespace-nowrap">
           Dato: {formatDayMonthYear(date)}
         </span>
 
-        {signatureStatuses.length === 0 ? (
-          <span className="rounded-full px-2.5 py-0.5 font-semibold bg-gray-200 text-gray-700">
+        {signatureStatuses == null ? (
+          <span className="rounded-full px-2.5 py-0.5 font-semibold bg-gray-200 text-gray-700 truncate">
             Underskriftsstatus ukendt
           </span>
-        ) : (
+        ) : signatureStatuses.length > 0 ? (
           <span
             className={cn(
-              "rounded-full px-2.5 py-0.5 font-semibold",
+              "rounded-full px-2.5 py-0.5 font-semibold truncate",
               signatureStatuses.every(
                 (signature) => signature.status === "CompletedSignature",
               )
@@ -116,9 +131,14 @@ export function ORNotificationCard({
               ? "Alle underskrevet"
               : "Mangler underskrifter"}
           </span>
-        )}
+        ) : null}
 
-        <span className={cn("font-medium", style.statusTextColor)}>
+        <span
+          className={cn(
+            "font-medium shrink-0 whitespace-nowrap",
+            style.statusTextColor,
+          )}
+        >
           {style.statusLabel}
         </span>
       </div>

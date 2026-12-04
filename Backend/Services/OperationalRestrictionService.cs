@@ -20,6 +20,7 @@ public class OperationalRestrictionService
     private readonly INotificationService? _notificationService;
     private readonly ICancellationAwarenessRepository? _cancellationAwarenessRepository;
     private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
+    private readonly IUserRepository? _userRepository;
 
     public OperationalRestrictionService(
         RestrictionLifecycleService lifecycleService,
@@ -29,7 +30,8 @@ public class OperationalRestrictionService
         ISignatureService signatureService,
         INotificationService? notificationService = null,
         ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
-        IRestrictionEventBroadcaster? eventBroadcaster = null)
+        IRestrictionEventBroadcaster? eventBroadcaster = null,
+        IUserRepository? userRepository = null)
     {
         _lifecycleService = lifecycleService;
         _repository = repository;
@@ -40,6 +42,7 @@ public class OperationalRestrictionService
         _notificationService = notificationService;
         _cancellationAwarenessRepository = cancellationAwarenessRepository;
         _eventBroadcaster = eventBroadcaster;
+        _userRepository = userRepository;
     }
 
     /// <summary>
@@ -137,14 +140,54 @@ public class OperationalRestrictionService
 
         var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
         var events = await _transitionEventRepository.GetByOriginalRestrictionIdAsync(originalId);
+
+        // Resolve actor ids to names so the UI can show "Aktør" as a name.
+        var actorNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var actorId in events.Select(e => e.ActorId).Distinct())
+            {
+                var actor = await _userRepository.GetByIdAsync(actorId);
+                if (actor != null)
+                    actorNames[actorId] = actor.Name;
+            }
+        }
+
         dto.History = events.Select(transitionEvent => new RestrictionTransitionEventDto
         {
             Action = transitionEvent.Action.ToString(),
             FromState = transitionEvent.FromState?.ToString(),
             ToState = transitionEvent.ToState.ToString(),
             ActorId = transitionEvent.ActorId,
+            ActorName = actorNames.GetValueOrDefault(transitionEvent.ActorId),
             OccurredAt = transitionEvent.OccurredAt
         }).ToList();
+
+        // Resolve signee ids to names so the UI can show who signed, not just an id.
+        var signeeIds = dto.Signatures
+            .Select(signature => signature.SigneeId)
+            .Concat(dto.OriginatorSignature == null
+                ? Enumerable.Empty<Guid>()
+                : new[] { dto.OriginatorSignature.SigneeId })
+            .Distinct();
+
+        var signeeNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var signeeId in signeeIds)
+            {
+                var signee = await _userRepository.GetByIdAsync(signeeId);
+                if (signee != null)
+                    signeeNames[signeeId] = signee.Name;
+            }
+        }
+
+        foreach (var signature in dto.Signatures)
+            signature.SigneeName = signeeNames.GetValueOrDefault(signature.SigneeId) ?? string.Empty;
+
+        if (dto.OriginatorSignature != null)
+            dto.OriginatorSignature.SigneeName =
+                signeeNames.GetValueOrDefault(dto.OriginatorSignature.SigneeId) ?? string.Empty;
 
         return dto;
     }
@@ -172,8 +215,14 @@ public class OperationalRestrictionService
         var restriction = await _repository.GetByIdAsync(id)
             ?? throw new OperationalRestrictionNotFoundException(id);
 
-        if (restriction.State != RestrictionState.Draft)
+        // A restriction returned for changes is signed straight back into the
+        // approval queue; the lifecycle action depends on the current state.
+        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
             throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+        var action = restriction.State == RestrictionState.ReturnedForChanges
+            ? RestrictionAction.ResubmitForApproval
+            : RestrictionAction.PendingDutyOperationsManagerApproval;
 
         Signature? signature = null;
         try
@@ -182,7 +231,7 @@ public class OperationalRestrictionService
 
             await TransitionAsync(
                 id,
-                RestrictionAction.PendingDutyOperationsManagerApproval,
+                action,
                 signerId,
                 newVersion =>
                 {
@@ -268,28 +317,61 @@ public class OperationalRestrictionService
     }
 
     // Versioned audit trail per MET-C-021: edits insert a new version row
-    // instead of updating in place.
+    // instead of updating in place. Only the originator may edit, and only
+    // while the restriction is still editable (Draft or ReturnedForChanges).
     public async Task<OperationalRestrictionDto> EditRestrictionAsync(
         Guid id,
-        OperationalRestrictionDto updateRestrictionDto)
+        UpdateRestrictionRequest data,
+        Guid actorId)
     {
-        var original = await GetRestrictionOrThrowAsync(id);
+        // Resolve the latest version so an edit never forks the history.
+        var original = await GetLatestRestrictionOrThrowAsync(id);
 
-        // TODO : restrict editing to Draft/ReturnedForChanges states.
+        if (original.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
+            throw new OperationalRestrictionNotSignableException(id, original.State.ToString());
+
+        if (original.OriginatorUserId != actorId)
+            throw new NotOriginatorException(id, actorId);
+
+        if (string.IsNullOrWhiteSpace(data.Title))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.Title));
+
+        if (!data.StartDate.HasValue || data.StartDate.Value == default)
+            throw new MissingRequiredRestrictionFieldException(nameof(data.StartDate));
+
+        if (string.IsNullOrWhiteSpace(data.SituationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.SituationDescription));
+
+        if (string.IsNullOrWhiteSpace(data.RestrictionDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.RestrictionDescription));
+
+        if (string.IsNullOrWhiteSpace(data.CancellationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.CancellationDescription));
+
+        var startUtc = ToUtc(data.StartDate.Value);
+        DateTime? endUtc = data.EndDate.HasValue ? ToUtc(data.EndDate.Value) : null;
+
+        if (endUtc.HasValue && endUtc.Value <= startUtc)
+            throw new InvalidRestrictionPeriodException(startUtc, endUtc.Value);
+
+        // The state is preserved: editing a ReturnedForChanges restriction
+        // keeps it ReturnedForChanges (with the reviewer's comment), so the
+        // originator can sign it straight back into the approval queue.
         var newVersion = await SaveAsNewVersionAsync(original, v =>
         {
-            v.RestrictionDescription = updateRestrictionDto.RestrictionDescription;
-            v.CreatedBy = updateRestrictionDto.CreatedBy;
-            v.State = RestrictionState.Draft;
-            v.ReviewerId = Guid.Empty;
-            v.ReviewDescription = string.Empty;
-            v.ApprovedForSigning = false;
-            v.AssignedOperatorsIds = new List<Guid>();
+            v.Title = data.Title;
+            v.Reference = data.Reference;
+            v.SituationDescription = data.SituationDescription;
+            v.RestrictionDescription = data.RestrictionDescription;
+            v.CancellationDescription = data.CancellationDescription;
+            v.StartDate = startUtc;
+            v.EndDate = endUtc;
+            v.CreatedBy = actorId;
         }, copySignatures: false);
 
         _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
 
-        return OperationalRestrictionDto.FromOperationalRestrictionToDto(newVersion);
+        return await CreateDtoWithHistoryAsync(newVersion);
     }
 
     public async Task<OperationalRestrictionDto> ApproveRestrictionAsync(

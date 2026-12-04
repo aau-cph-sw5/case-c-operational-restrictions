@@ -32,6 +32,10 @@ export function AppRoutes() {
               element={<CreateRestrictionPage />}
             />
             <Route
+              path="/restrictions/:id/edit"
+              element={<CreateRestrictionPage />}
+            />
+            <Route
               path="/restrictions/:id"
               element={<RestrictionDetailPage />}
             />
