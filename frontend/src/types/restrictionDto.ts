@@ -4,19 +4,35 @@ export type RestrictionStatus =
   | "Draft"
   | "PendingApproval"
   | "PendingDOMApproval"
+  | "PendingControlRoomSupervisorApproval"
+  | "ReturnedForChanges"
   | "Approved"
   | "Active"
   | "Archived"
   | "Cancelled"
   | "Closing"
+  | "CancellationApproved"
+  | "OutOfForce"
+  | "AwaitingOperatorSignatures"
+  | "AwaitingOperatorSignOut"
   | "Unknown";
 
 export interface SignatureDto {
   signeeId: string;
+  restrictionVersion?: number;
   // Optional: the backend may only return the id. The UI falls back to the id.
   signeeName?: string;
   signeeRole: string;
   signedAt: string;
+}
+
+export interface RestrictionHistoryEntry {
+  action: string;
+  fromState: string | null;
+  toState: string;
+  actorId: string;
+  actorName?: string | null;
+  occurredAt: string;
 }
 
 export interface RestrictionDto {
@@ -24,6 +40,7 @@ export interface RestrictionDto {
   title?: string;
   originatorUserId: string;
   status: RestrictionStatus;
+  reviewDescription?: string | null;
   startDate: string;
   endDate: string | null;
   restrictionDescription: string;
@@ -31,4 +48,23 @@ export interface RestrictionDto {
   situationDescription?: string;
   cancellationDescription?: string;
   signatures: SignatureDto[];
+  history?: RestrictionHistoryEntry[];
+}
+
+export interface SignatureStatusDto {
+  requiresSignatureId: string;
+  signeeId: string;
+  signeeName: string;
+  signeeRole: string;
+  status: string;
+}
+
+export interface CancellationAwarenessStatusDto {
+  signerId: string;
+  signerName: string;
+  status: "Pending" | "Confirmed" | "Unobtainable" | "NotTracked";
+  reason: string | null;
+  recordedByUserId: string | null;
+  recordedByName: string | null;
+  recordedAt: string | null;
 }

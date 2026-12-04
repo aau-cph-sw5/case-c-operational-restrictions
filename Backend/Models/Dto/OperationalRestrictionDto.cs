@@ -31,17 +31,20 @@ public class OperationalRestrictionDto
     public Guid? OriginalOperationalRestrictionId { get; set; }
     public SignatureDto? OriginatorSignature { get; set; }
     public List<SignatureDto> Signatures { get; set; } = new();
+    public List<RestrictionTransitionEventDto> History { get; set; } = new();
 
     public Guid ReviewerId { get; set; }
 
     public string ReviewDescription { get; set; } = string.Empty;
+
+    public List<Guid> AssignedOperatorsIds { get; set; } = new();
 
     public static OperationalRestrictionDto FromOperationalRestrictionToDto(OperationalRestriction operationalRestriction)
     {
         var signatures = operationalRestriction.SignatureSheet?
             .Select(SignatureDto.FromDalEntity)
             .ToList() ?? new List<SignatureDto>();
-        var originatorSignature = signatures.FirstOrDefault(s => s.SigneeRole == UserRole.Originator);
+        var originatorSignature = signatures.FirstOrDefault(s => s.SigneeId == operationalRestriction.OriginatorUserId);
 
         return new()
         {
@@ -61,6 +64,7 @@ public class OperationalRestrictionDto
             OriginalOperationalRestrictionId = operationalRestriction.OriginalOperationalRestrictionId,
             ReviewerId = operationalRestriction.ReviewerId,
             ReviewDescription = operationalRestriction.ReviewDescription,
+            AssignedOperatorsIds = new List<Guid>(operationalRestriction.AssignedOperatorsIds),
             Signatures = signatures,
             OriginatorSignature = originatorSignature
         };

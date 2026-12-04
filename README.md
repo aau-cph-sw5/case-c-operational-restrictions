@@ -70,6 +70,23 @@ docker compose down
    *Backend runs on [http://localhost:8080](http://localhost:8080).*
    *Swagger UI (API documentation) is available at [http://localhost:8080/swagger](http://localhost:8080/swagger) when running in development.*
 
+### Try the DOM approval flow
+1. Sign in as `placeholder@example.com` and create a restriction.
+2. Save the restriction's link, then sign out.
+3. Sign in as the temporary DOM user:
+   - **Email:** `temp.dom@example.test`
+   - **Password:** `Password123!`
+4. Open the saved restriction link. Review it, then approve it for implementation or request changes.
+
+### Try the operator shift-clearance gate
+Operators are blocked from the working pages until they open and individually sign every current restriction. Signatures are tied to the restriction version; the emergency override requires a reason and is audited.
+
+1. Start with a fresh local database and start the app so its development seeder creates the accounts and sample active restrictions.
+2. Sign in as `operator@example.test` with password `Password123!`. Confirm the pending count is shown and the working pages are blocked.
+3. Open and read each restriction, then sign it individually. Confirm the count decreases and the gate closes after the final signature.
+4. To test emergency access, reset the local database and sign in again. Choose **Nødadgang – fortsæt uden underskrift**, enter a reason, and confirm. The operator should proceed; a user with `OperationalRestriction:Sign` can verify the event at `GET /api/signature/required/overrides`.
+5. Sign in as `placeholder@example.com` and confirm this non-operator account does not see the gate.
+
  **3. Format & Lint:**
    ```bash
    pnpm format    # Formats both backend (.NET) and frontend (Prettier)
@@ -167,14 +184,19 @@ Wait a few seconds after `up` so the backend can create the tables.
 
 ### Seeded users
 
-| Name              | Email                    | Role       |
-|-------------------|--------------------------|------------|
-| Olivia Originator | originator@example.test  | Originator |
-| Dan Dom           | dom@example.test         | Dom        |
-| Oscar Operator    | operator@example.test    | Operator   |
+In development environments (both local and the hosted `dev` branch), the database is automatically seeded on startup with users for each role. All seeded users share the password `Password123!`.
 
-
-Seed users use a placeholder password hash and cannot log in yet.
+| Name | Email | Role | Password |
+|---|---|---|---|
+| Olivia Originator | `originator@example.test` | Originator | `Password123!` |
+| Dan Dom | `dom@example.test` | DutyOperationsManager | `Password123!` |
+| Anna Jensen | `anna.jensen@example.test` | DutyOperationsManager | `Password123!` |
+| Oscar Operator | `operator@example.test` | Operator | `Password123!` |
+| Lars Nielsen | `lars.nielsen@example.test` | Operator | `Password123!` |
+| Sofie Hansen | `sofie.hansen@example.test` | Operator | `Password123!` |
+| Mikkel Pedersen | `mikkel.pedersen@example.test` | ControlroomSupervisor | `Password123!` |
+| Camilla Andersen | `camilla.andersen@example.test` | Betriebsleiter | `Password123!` |
+| Placeholder User | `placeholder@example.com` | Originator | `Password123!` |
 
 ### Reset
 ```bash

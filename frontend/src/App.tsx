@@ -60,6 +60,9 @@ function App() {
       <p>
         <Link to="/login">Go to login page</Link>
       </p>
+      <p>
+        <Link to="/restrictions">Go to Overview page</Link>
+      </p>
     </div>
   );
 }

@@ -60,7 +60,7 @@ public class RestrictionEndpointTests : IAsyncLifetime, IDisposable
         var response = await client.PostAsJsonAsync("/api/restrictions", new
         {
             createdBy = DbSeeder.LarsId,
-            title = "Sporafspærring Nørreport",
+            title = "Sporafspærring Nørrebro",
             reference = "REF-2026-001",
             startDate = DateTime.UtcNow.AddDays(1),
             endDate = DateTime.UtcNow.AddDays(2),
@@ -73,7 +73,7 @@ public class RestrictionEndpointTests : IAsyncLifetime, IDisposable
         var created = await ReadAsync<OperationalRestrictionDto>(response);
         Assert.Equal(DbSeeder.AnnaId, created.OriginatorUserId);
         Assert.Equal(RestrictionState.Draft, created.State);
-        Assert.Equal("Sporafspærring Nørreport", created.Title);
+        Assert.Equal("Sporafspærring Nørrebro", created.Title);
         Assert.Equal("REF-2026-001", created.Reference);
         Assert.Equal("Situation details", created.SituationDescription);
         Assert.Equal("Restriction details", created.RestrictionDescription);
@@ -194,6 +194,62 @@ public class RestrictionEndpointTests : IAsyncLifetime, IDisposable
         Assert.Contains(restrictions, x => x.State != RestrictionState.Draft);
         Assert.Contains(restrictions, x => x.State == RestrictionState.Draft && x.OriginatorUserId == DbSeeder.LarsId);
         Assert.DoesNotContain(restrictions, x => x.State == RestrictionState.Draft && x.OriginatorUserId != DbSeeder.LarsId);
+    }
+
+    [Fact]
+    public async Task DomCanReturnPendingRestrictionForChangesWithComment()
+    {
+        var client = CreateClientFor(DbSeeder.AnnaId);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/restrictions/5eed0000-0000-0000-0000-000000000003/request-changes",
+            new { comment = "Add the affected track section." },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var returned = await ReadAsync<OperationalRestrictionDto>(response);
+        Assert.Equal(RestrictionState.ReturnedForChanges, returned.State);
+        Assert.Equal(DbSeeder.AnnaId, returned.ReviewerId);
+        Assert.Equal("Add the affected track section.", returned.ReviewDescription);
+    }
+
+    [Fact]
+    public async Task NonDomCannotReturnRestrictionForChanges()
+    {
+        var client = CreateClientFor(DbSeeder.LarsId);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/restrictions/5eed0000-0000-0000-0000-000000000003/request-changes",
+            new { comment = "Add the affected track section." },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SupervisorWithApprovePermissionCannotReturnRestrictionForChanges()
+    {
+        var client = CreateClientFor(DbSeeder.MikkelId);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/restrictions/5eed0000-0000-0000-0000-000000000003/request-changes",
+            new { comment = "Add the affected track section." },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RequestChangesOnDraftReturnsConflict()
+    {
+        var client = CreateClientFor(DbSeeder.AnnaId);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/restrictions/5eed0000-0000-0000-0000-000000000001/request-changes",
+            new { comment = "Add the affected track section." },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
     private HttpClient CreateClientFor(Guid userId)

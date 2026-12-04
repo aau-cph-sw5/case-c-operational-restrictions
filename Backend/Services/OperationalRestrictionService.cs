@@ -1,3 +1,4 @@
+using Backend.Authorization;
 using Backend.Data;
 using Backend.Exceptions;
 using Backend.Lifecycle;
@@ -15,20 +16,33 @@ public class OperationalRestrictionService
     private readonly IOperationalRestrictionRepository _repository;
     private readonly IRestrictionTransitionEventRepository _transitionEventRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly SignatureService? _signatureService;
+    private readonly ISignatureService _signatureService;
+    private readonly INotificationService? _notificationService;
+    private readonly ICancellationAwarenessRepository? _cancellationAwarenessRepository;
+    private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
+    private readonly IUserRepository? _userRepository;
 
     public OperationalRestrictionService(
         RestrictionLifecycleService lifecycleService,
         IOperationalRestrictionRepository repository,
         IRestrictionTransitionEventRepository transitionEventRepository,
         IUnitOfWork unitOfWork,
-        SignatureService? signatureService = null)
+        ISignatureService signatureService,
+        INotificationService? notificationService = null,
+        ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
+        IRestrictionEventBroadcaster? eventBroadcaster = null,
+        IUserRepository? userRepository = null)
     {
         _lifecycleService = lifecycleService;
         _repository = repository;
         _transitionEventRepository = transitionEventRepository;
         _unitOfWork = unitOfWork;
-        _signatureService = signatureService;
+        _signatureService = signatureService
+            ?? throw new ArgumentNullException(nameof(signatureService));
+        _notificationService = notificationService;
+        _cancellationAwarenessRepository = cancellationAwarenessRepository;
+        _eventBroadcaster = eventBroadcaster;
+        _userRepository = userRepository;
     }
 
     /// <summary>
@@ -89,6 +103,8 @@ public class OperationalRestrictionService
 
         await transaction.CommitAsync();
 
+        _eventBroadcaster?.Publish(new RestrictionEventDto("created", restriction.RestrictionId, DateTime.UtcNow));
+
         return OperationalRestrictionDto.FromOperationalRestrictionToDto(restriction);
     }
 
@@ -104,24 +120,76 @@ public class OperationalRestrictionService
         if (restriction.State == RestrictionState.Draft && restriction.OriginatorUserId != currentUserId)
             throw new OperationalRestrictionNotFoundException(id);
 
-        var restrictionDto = OperationalRestrictionDto.FromOperationalRestrictionToDto(restriction);
-        var originatorSignature = _signatureService?.GetOriginatorSignature(restriction.RestrictionId);
-        if (originatorSignature != null && restrictionDto.OriginatorSignature == null)
-            restrictionDto.OriginatorSignature = SignatureDto.FromDalEntity(originatorSignature);
-
-        return restrictionDto;
+        return await CreateDtoWithHistoryAsync(restriction);
     }
 
     public async Task<OperationalRestrictionDto> GetByIdAsync(Guid id)
     {
         var restriction = await GetLatestRestrictionOrThrowAsync(id);
 
-        var restrictionDto = OperationalRestrictionDto.FromOperationalRestrictionToDto(restriction);
-        var originatorSignature = _signatureService?.GetOriginatorSignature(restriction.RestrictionId);
-        if (originatorSignature != null && restrictionDto.OriginatorSignature == null)
-            restrictionDto.OriginatorSignature = SignatureDto.FromDalEntity(originatorSignature);
+        return await CreateDtoWithHistoryAsync(restriction);
+    }
 
-        return restrictionDto;
+    private async Task<OperationalRestrictionDto> CreateDtoWithHistoryAsync(
+        OperationalRestriction restriction)
+    {
+        var dto = OperationalRestrictionDto.FromOperationalRestrictionToDto(restriction);
+        var originatorSignature = _signatureService.GetOriginatorSignature(restriction.RestrictionId);
+        if (originatorSignature != null && dto.OriginatorSignature == null)
+            dto.OriginatorSignature = SignatureDto.FromDalEntity(originatorSignature);
+
+        var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
+        var events = await _transitionEventRepository.GetByOriginalRestrictionIdAsync(originalId);
+
+        // Resolve actor ids to names so the UI can show "Aktør" as a name.
+        var actorNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var actorId in events.Select(e => e.ActorId).Distinct())
+            {
+                var actor = await _userRepository.GetByIdAsync(actorId);
+                if (actor != null)
+                    actorNames[actorId] = actor.Name;
+            }
+        }
+
+        dto.History = events.Select(transitionEvent => new RestrictionTransitionEventDto
+        {
+            Action = transitionEvent.Action.ToString(),
+            FromState = transitionEvent.FromState?.ToString(),
+            ToState = transitionEvent.ToState.ToString(),
+            ActorId = transitionEvent.ActorId,
+            ActorName = actorNames.GetValueOrDefault(transitionEvent.ActorId),
+            OccurredAt = transitionEvent.OccurredAt
+        }).ToList();
+
+        // Resolve signee ids to names so the UI can show who signed, not just an id.
+        var signeeIds = dto.Signatures
+            .Select(signature => signature.SigneeId)
+            .Concat(dto.OriginatorSignature == null
+                ? Enumerable.Empty<Guid>()
+                : new[] { dto.OriginatorSignature.SigneeId })
+            .Distinct();
+
+        var signeeNames = new Dictionary<Guid, string>();
+        if (_userRepository != null)
+        {
+            foreach (var signeeId in signeeIds)
+            {
+                var signee = await _userRepository.GetByIdAsync(signeeId);
+                if (signee != null)
+                    signeeNames[signeeId] = signee.Name;
+            }
+        }
+
+        foreach (var signature in dto.Signatures)
+            signature.SigneeName = signeeNames.GetValueOrDefault(signature.SigneeId) ?? string.Empty;
+
+        if (dto.OriginatorSignature != null)
+            dto.OriginatorSignature.SigneeName =
+                signeeNames.GetValueOrDefault(dto.OriginatorSignature.SigneeId) ?? string.Empty;
+
+        return dto;
     }
 
     private async Task<OperationalRestriction> GetLatestRestrictionOrThrowAsync(Guid id)
@@ -144,14 +212,17 @@ public class OperationalRestrictionService
 
     public async Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(Guid id, Guid signerId)
     {
-        if (_signatureService == null)
-            throw new InvalidOperationException("SignatureService is not configured.");
-
         var restriction = await _repository.GetByIdAsync(id)
             ?? throw new OperationalRestrictionNotFoundException(id);
 
-        if (restriction.State != RestrictionState.Draft)
+        // A restriction returned for changes is signed straight back into the
+        // approval queue; the lifecycle action depends on the current state.
+        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
             throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+        var action = restriction.State == RestrictionState.ReturnedForChanges
+            ? RestrictionAction.ResubmitForApproval
+            : RestrictionAction.PendingDutyOperationsManagerApproval;
 
         Signature? signature = null;
         try
@@ -160,7 +231,7 @@ public class OperationalRestrictionService
 
             await TransitionAsync(
                 id,
-                RestrictionAction.PendingDutyOperationsManagerApproval,
+                action,
                 signerId,
                 newVersion =>
                 {
@@ -172,7 +243,49 @@ public class OperationalRestrictionService
         catch
         {
             if (signature != null)
-                _signatureService.DiscardUnpersistedOriginatorSignature(signature);
+                _signatureService.DiscardUnpersistedSignature(signature);
+
+            throw;
+        }
+    }
+
+
+    /// <summary>
+    /// The control room supervisor signs the restriction for implementation, which moves it from PendingControlRoomSupervisorApproval to Active.
+    /// Only users with the ControlroomSupervisor role may sign.
+    /// </summary>
+    public async Task<Signature> SignControlRoomSupervisorApprovalAsync(Guid id, Guid signerId)
+    {
+        var signatureService = _signatureService;
+
+        var restriction = await _repository.GetByIdAsync(id)
+            ?? throw new OperationalRestrictionNotFoundException(id);
+
+        if (restriction.State != RestrictionState.PendingControlRoomSupervisorApproval)
+            throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+        Signature? signature = null;
+        try
+        {
+            signature = signatureService.SignControlRoomSupervisor(id, signerId);
+            await TransitionAsync(
+                id,
+                RestrictionAction.Active,
+                signerId,
+                newVersion =>
+                {
+                    newVersion.SignatureSheet.Add(signature);
+
+                    newVersion.AssignedOperatorsIds =
+                        signatureService.GetAtWorkAndOffWorkUserIds();
+                });
+
+            return signature;
+        }
+        catch
+        {
+            if (signature != null)
+                signatureService.DiscardUnpersistedSignature(signature);
 
             throw;
         }
@@ -184,10 +297,13 @@ public class OperationalRestrictionService
     /// </summary>
     public async Task<List<OperationalRestrictionDto>> GetAllAsync(Guid currentUserId)
     {
-        var restrictions = await _repository.GetAllAsync(
-            x => x.State != RestrictionState.Draft || x.OriginatorUserId == currentUserId);
+        var restrictions = await _repository.GetAllAsync();
 
+        // Every transition stores a new version, so only the latest version of each chain is listed.
         return restrictions
+            .GroupBy(x => x.OriginalOperationalRestrictionId ?? x.RestrictionId)
+            .Select(chain => chain.MaxBy(version => version.Version)!)
+            .Where(x => x.State != RestrictionState.Draft || x.OriginatorUserId == currentUserId)
             .Select(OperationalRestrictionDto.FromOperationalRestrictionToDto)
             .ToList();
     }
@@ -201,28 +317,94 @@ public class OperationalRestrictionService
     }
 
     // Versioned audit trail per MET-C-021: edits insert a new version row
-    // instead of updating in place.
+    // instead of updating in place. Only the originator may edit, and only
+    // while the restriction is still editable (Draft or ReturnedForChanges).
     public async Task<OperationalRestrictionDto> EditRestrictionAsync(
         Guid id,
-        OperationalRestrictionDto updateRestrictionDto)
+        UpdateRestrictionRequest data,
+        Guid actorId)
     {
-        var original = await GetRestrictionOrThrowAsync(id);
+        // Resolve the latest version so an edit never forks the history.
+        var original = await GetLatestRestrictionOrThrowAsync(id);
 
-        // TODO : restrict editing to Draft/ReturnedForChanges states.
+        if (original.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
+            throw new OperationalRestrictionNotSignableException(id, original.State.ToString());
+
+        if (original.OriginatorUserId != actorId)
+            throw new NotOriginatorException(id, actorId);
+
+        if (string.IsNullOrWhiteSpace(data.Title))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.Title));
+
+        if (!data.StartDate.HasValue || data.StartDate.Value == default)
+            throw new MissingRequiredRestrictionFieldException(nameof(data.StartDate));
+
+        if (string.IsNullOrWhiteSpace(data.SituationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.SituationDescription));
+
+        if (string.IsNullOrWhiteSpace(data.RestrictionDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.RestrictionDescription));
+
+        if (string.IsNullOrWhiteSpace(data.CancellationDescription))
+            throw new MissingRequiredRestrictionFieldException(nameof(data.CancellationDescription));
+
+        var startUtc = ToUtc(data.StartDate.Value);
+        DateTime? endUtc = data.EndDate.HasValue ? ToUtc(data.EndDate.Value) : null;
+
+        if (endUtc.HasValue && endUtc.Value <= startUtc)
+            throw new InvalidRestrictionPeriodException(startUtc, endUtc.Value);
+
+        // The state is preserved: editing a ReturnedForChanges restriction
+        // keeps it ReturnedForChanges (with the reviewer's comment), so the
+        // originator can sign it straight back into the approval queue.
         var newVersion = await SaveAsNewVersionAsync(original, v =>
         {
-            v.RestrictionDescription = updateRestrictionDto.RestrictionDescription;
-            v.CreatedBy = updateRestrictionDto.CreatedBy;
-        });
+            v.Title = data.Title;
+            v.Reference = data.Reference;
+            v.SituationDescription = data.SituationDescription;
+            v.RestrictionDescription = data.RestrictionDescription;
+            v.CancellationDescription = data.CancellationDescription;
+            v.StartDate = startUtc;
+            v.EndDate = endUtc;
+            v.CreatedBy = actorId;
+        }, copySignatures: false);
 
-        return OperationalRestrictionDto.FromOperationalRestrictionToDto(newVersion);
+        _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
+
+        return await CreateDtoWithHistoryAsync(newVersion);
     }
 
-    public Task<OperationalRestrictionDto> ApproveRestrictionAsync(
+    public async Task<OperationalRestrictionDto> ApproveRestrictionAsync(
         Guid id,
         Guid approverId)
     {
-        return TransitionAsync(id, RestrictionAction.Approved, approverId);
+        var restriction = await GetRestrictionOrThrowAsync(id);
+
+        // Separation of duties: even with an approving role, the originator
+        // of a restriction must not approve it themselves.
+        if (restriction.OriginatorUserId == approverId)
+            throw new SelfApprovalNotAllowedException(id, approverId);
+
+        var signature = _signatureService.SignDutyOperationsManager(id, approverId);
+        OperationalRestrictionDto approved;
+        try
+        {
+            approved = await TransitionAsync(
+                id,
+                RestrictionAction.Approved,
+                approverId,
+                version => version.SignatureSheet.Add(signature));
+        }
+        catch
+        {
+            _signatureService.DiscardUnpersistedSignature(signature);
+            throw;
+        }
+
+        return await TransitionAsync(
+            approved.Id,
+            RestrictionAction.PendingControlRoomSupervisorApproval,
+            approverId);
     }
 
     public Task<OperationalRestrictionDto> SubmitForControlRoomSupervisorApprovalAsync(
@@ -279,6 +461,276 @@ public class OperationalRestrictionService
         return TransitionAsync(id, RestrictionAction.Resubmit, actorId);
     }
 
+    // Cancellation chain (C5.1-C5.3), three signatures on one linear chain:
+    // the originator starts it, the Duty Operations Manager confirms the cause
+    // is resolved, and the Control Room Supervisor takes it out of force.
+    // Each step is refused unless the previous one is complete: the lifecycle
+    // only allows each action from its declared From state.
+
+    /// <summary>
+    /// Step 1: the originator signs an Active restriction cancelled once its
+    /// cause is resolved, moving it to PendingCancellation.
+    /// </summary>
+    public Task<OperationalRestrictionDto> StartCancellationAsync(Guid id, Guid actorId)
+    {
+        return SignCancellationAndTransitionAsync(
+            id,
+            RestrictionAction.OriginatorStartCancellation,
+            actorId,
+            null,
+            restriction =>
+            {
+                if (restriction.OriginatorUserId != actorId)
+                    throw new NotOriginatorException(id, actorId);
+            });
+    }
+
+    /// <summary>
+    /// Step 2: the Duty Operations Manager confirms the cause is resolved and
+    /// signs, moving the restriction to CancellationApproved.
+    /// </summary>
+    public Task<OperationalRestrictionDto> ApproveCancellationAsync(Guid id, Guid approverId)
+    {
+        return SignCancellationAndTransitionAsync(
+            id,
+            RestrictionAction.DutyOperationsManagerApproveCancellation,
+            approverId,
+            RoleNames.DutyOperationsManager,
+            restriction =>
+            {
+                // Separation of duties, as for approval: the originator must
+                // not confirm their own cancellation.
+                if (restriction.OriginatorUserId == approverId)
+                    throw new SelfApprovalNotAllowedException(id, approverId);
+            });
+    }
+
+    /// <summary>
+    /// Step 3: the Control Room Supervisor signs to take the restriction out
+    /// of force.
+    /// </summary>
+    public Task<OperationalRestrictionDto> ControlRoomCancellationAsync(Guid id, Guid actorId)
+    {
+        return ControlRoomCancellationAfterAwarenessAsync(id, actorId);
+    }
+
+    private async Task<OperationalRestrictionDto> ControlRoomCancellationAfterAwarenessAsync(
+        Guid id,
+        Guid actorId)
+    {
+        var restriction = await _repository.GetByIdAsync(id)
+            ?? throw new OperationalRestrictionNotFoundException(id);
+        if (restriction.State != RestrictionState.CancellationApproved)
+            throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+        if (!_signatureService.HasRole(actorId, RoleNames.ControlroomSupervisor))
+            throw new NotControlRoomSupervisorException(actorId);
+
+        var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
+        var signerIds = await GetImplementationSignerIdsAsync(originalId);
+        if (signerIds.Count == 0)
+            throw new InvalidOperationException(
+                "The signers of this restriction's implementation could not be determined.");
+
+        var awarenessRepository = GetCancellationAwarenessRepository();
+        var accountedSignerIds = (await awarenessRepository.GetByOriginalRestrictionIdAsync(originalId))
+            .Select(record => record.ImplementationSignerId)
+            .ToHashSet();
+        var outstandingSignerIds = signerIds.Where(signerId => !accountedSignerIds.Contains(signerId)).ToList();
+        if (outstandingSignerIds.Count > 0)
+            throw new CancellationAwarenessIncompleteException(id, outstandingSignerIds);
+
+        return await SignCancellationAndTransitionAsync(
+            id, RestrictionAction.ControlRoomCancellation, actorId, RoleNames.ControlroomSupervisor);
+    }
+
+    public async Task<List<CancellationAwarenessStatusDto>> GetCancellationAwarenessAsync(Guid id, Guid currentUserId)
+    {
+        var restriction = await GetLatestRestrictionOrThrowAsync(id);
+        if (restriction.State == RestrictionState.Draft && restriction.OriginatorUserId != currentUserId)
+            throw new OperationalRestrictionNotFoundException(id);
+
+        var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
+        var signerIds = await GetImplementationSignerIdsAsync(originalId);
+        if (signerIds.Count == 0)
+        {
+            if (restriction.State is RestrictionState.PendingCancellation or RestrictionState.CancellationApproved)
+            {
+                throw new InvalidOperationException(
+                    "The signers of this restriction's implementation could not be determined.");
+            }
+
+            return new List<CancellationAwarenessStatusDto>();
+        }
+
+        var awarenessRepository = GetCancellationAwarenessRepository();
+        var records = (await awarenessRepository.GetByOriginalRestrictionIdAsync(originalId))
+            .ToDictionary(record => record.ImplementationSignerId);
+
+        var statuses = new List<CancellationAwarenessStatusDto>();
+        foreach (var signerId in signerIds)
+        {
+            records.TryGetValue(signerId, out var record);
+
+            // Cancellations completed before awareness tracking have no records.
+            var status = record?.Outcome.ToString()
+                ?? (restriction.State == RestrictionState.OutOfForce ? "NotTracked" : "Pending");
+
+            statuses.Add(new CancellationAwarenessStatusDto
+            {
+                SignerId = signerId,
+                SignerName = record?.ImplementationSignerName
+                    ?? await awarenessRepository.GetUserNameAsync(signerId)
+                    ?? signerId.ToString(),
+                Status = status,
+                Reason = record?.Reason,
+                RecordedByUserId = record?.ActorId,
+                RecordedByName = record?.ActorName,
+                RecordedAt = record?.OccurredAt
+            });
+        }
+
+        return statuses;
+    }
+
+    public Task<List<CancellationAwarenessStatusDto>> ConfirmCancellationAwarenessAsync(
+        Guid id,
+        Guid signerId)
+    {
+        return RecordCancellationAwarenessAsync(
+            id,
+            signerId,
+            signerId,
+            CancellationAwarenessOutcome.Confirmed,
+            null);
+    }
+
+    public async Task<List<CancellationAwarenessStatusDto>> RecordCancellationAwarenessUnobtainableAsync(
+        Guid id,
+        Guid signerId,
+        string reason,
+        Guid managerId)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("A reason is required to mark confirmation as unobtainable.", nameof(reason));
+
+        if (!_signatureService.HasRole(managerId, RoleNames.DutyOperationsManager))
+            throw new NotDutyOperationsManagerException(managerId);
+
+        return await RecordCancellationAwarenessAsync(
+            id,
+            signerId,
+            managerId,
+            CancellationAwarenessOutcome.Unobtainable,
+            reason.Trim());
+    }
+
+    private async Task<List<CancellationAwarenessStatusDto>> RecordCancellationAwarenessAsync(
+        Guid id,
+        Guid signerId,
+        Guid actorId,
+        CancellationAwarenessOutcome outcome,
+        string? reason)
+    {
+        var restriction = await GetLatestRestrictionOrThrowAsync(id);
+        EnsureCancellationAwarenessCanBeRecorded(restriction);
+
+        var originalId = restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId;
+        if (!(await GetImplementationSignerIdsAsync(originalId)).Contains(signerId))
+            throw new NotImplementationSignerException(signerId);
+
+        var awarenessRepository = GetCancellationAwarenessRepository();
+        if (await awarenessRepository.GetAsync(originalId, signerId) != null)
+            throw new CancellationAwarenessAlreadyRecordedException(signerId);
+
+        var signerName = await awarenessRepository.GetUserNameAsync(signerId) ?? signerId.ToString();
+        var actorName = await awarenessRepository.GetUserNameAsync(actorId) ?? actorId.ToString();
+
+        await awarenessRepository.AddAsync(new CancellationAwarenessRecord
+        {
+            Id = Guid.NewGuid(),
+            OriginalRestrictionId = originalId,
+            ImplementationSignerId = signerId,
+            ImplementationSignerName = signerName,
+            Outcome = outcome,
+            Reason = reason,
+            ActorId = actorId,
+            ActorName = actorName,
+            OccurredAt = DateTime.UtcNow
+        });
+
+        return await GetCancellationAwarenessAsync(id, actorId);
+    }
+
+    private static void EnsureCancellationAwarenessCanBeRecorded(OperationalRestriction restriction)
+    {
+        if (restriction.State is not (RestrictionState.PendingCancellation or RestrictionState.CancellationApproved))
+            throw new OperationalRestrictionNotSignableException(
+                restriction.RestrictionId,
+                restriction.State.ToString());
+    }
+
+    // Implementation signers are everyone on the signature sheet of the latest
+    // Active version; cancellation signatures land on later versions.
+    private async Task<List<Guid>> GetImplementationSignerIdsAsync(Guid originalRestrictionId)
+    {
+        var activeVersions = await _repository.GetAllAsync(
+            r => (r.RestrictionId == originalRestrictionId
+                    || r.OriginalOperationalRestrictionId == originalRestrictionId)
+                && r.State == RestrictionState.Active);
+        var activeVersion = activeVersions.MaxBy(version => version.Version);
+        if (activeVersion == null)
+            return new List<Guid>();
+
+        // GetAllAsync does not load signatures, so reload the version by id.
+        var withSignatures = await _repository.GetByIdAsync(activeVersion.RestrictionId);
+
+        return withSignatures?.SignatureSheet
+            .OrderBy(signature => signature.SignedAt)
+            .Select(signature => signature.SigneeId)
+            .Distinct()
+            .ToList()
+            ?? new List<Guid>();
+    }
+
+    private ICancellationAwarenessRepository GetCancellationAwarenessRepository()
+    {
+        return _cancellationAwarenessRepository
+            ?? throw new InvalidOperationException("Cancellation awareness persistence is not configured.");
+    }
+
+    // Shared by the three cancellation steps. The From state of the action is
+    // checked before signing, so an out-of-sequence step creates no signature.
+    private async Task<OperationalRestrictionDto> SignCancellationAndTransitionAsync(
+        Guid id,
+        RestrictionAction action,
+        Guid actorId,
+        string? requiredRole,
+        Action<OperationalRestriction>? ensureActorAllowed = null)
+    {
+        var restriction = await _repository.GetByIdAsync(id)
+            ?? throw new OperationalRestrictionNotFoundException(id);
+
+        ensureActorAllowed?.Invoke(restriction);
+
+        if (RestrictionLifecycle.Transitions[action].From != restriction.State)
+            throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+        var signature = _signatureService.SignCancellation(id, actorId, requiredRole);
+        try
+        {
+            return await TransitionAsync(
+                id,
+                action,
+                actorId,
+                version => version.SignatureSheet.Add(signature));
+        }
+        catch
+        {
+            _signatureService.DiscardUnpersistedSignature(signature);
+            throw;
+        }
+    }
+
     public async Task<OperationalRestrictionDto> GetRestrictionByIdAsync(Guid id)
     {
         var restriction = await _repository.GetByIdAsync(id)
@@ -316,7 +768,8 @@ public class OperationalRestrictionService
     // Single entry point for lifecycle transitions (MET-C-002): the target state
     // comes from RestrictionLifecycle, guards are evaluated against the version
     // the transition would produce (stored data plus the changes it applies),
-    // and every transition is recorded as an audit event.
+    // every transition is recorded as an audit event, and the holders of the
+    // role the new step waits on are notified (MET-C-019).
     private async Task<OperationalRestrictionDto> TransitionAsync(
         Guid id,
         RestrictionAction action,
@@ -347,9 +800,15 @@ public class OperationalRestrictionService
 
         await RecordTransitionAsync(newVersion, action, restriction.State, actorId);
 
+        // MET-C-019: notify the role the new step waits on, inside the same transaction.
+        if (_notificationService != null)
+            await _notificationService.NotifyRestrictionTransitionAsync(newVersion, actorId);
+
         await transaction.CommitAsync();
 
-        return OperationalRestrictionDto.FromOperationalRestrictionToDto(newVersion);
+        _eventBroadcaster?.Publish(new RestrictionEventDto("updated", newVersion.RestrictionId, DateTime.UtcNow));
+
+        return await CreateDtoWithHistoryAsync(newVersion);
     }
 
     // Transitioning an older version would fork the history, so only the
@@ -393,9 +852,10 @@ public class OperationalRestrictionService
     // instead of updating in place.
     private async Task<OperationalRestriction> SaveAsNewVersionAsync(
         OperationalRestriction original,
-        Action<OperationalRestriction> applyChanges)
+        Action<OperationalRestriction> applyChanges,
+        bool copySignatures)
     {
-        var newVersion = CreateNextVersion(original, applyChanges);
+        var newVersion = CreateNextVersion(original, applyChanges, copySignatures);
 
         await _repository.AddAsync(newVersion);
 
@@ -404,14 +864,15 @@ public class OperationalRestrictionService
 
     private static OperationalRestriction CreateNextVersion(
         OperationalRestriction original,
-        Action<OperationalRestriction> applyChanges)
+        Action<OperationalRestriction> applyChanges,
+        bool copySignatures = true)
     {
         var now = DateTime.UtcNow;
         var newRestrictionId = Guid.NewGuid();
 
         // Signatures and files are one-to-many child rows, so each version gets
         // its own copies; reusing the original instances would re-insert them
-        // with their existing keys.
+        // with their existing keys. Content edits start a fresh approval cycle.
         var newVersion = new OperationalRestriction
         {
             RestrictionId = newRestrictionId,
@@ -422,17 +883,20 @@ public class OperationalRestrictionService
             SituationDescription = original.SituationDescription,
             RestrictionDescription = original.RestrictionDescription,
             CancellationDescription = original.CancellationDescription,
-            SignatureSheet = original.SignatureSheet
-                .Select(s => new Signature
-                {
-                    Id = Guid.NewGuid(),
-                    RequiresSignatureId = s.RequiresSignatureId,
-                    OperationalRestrictionId = newRestrictionId,
-                    SigneeId = s.SigneeId,
-                    SigneeRole = s.SigneeRole,
-                    SignedAt = s.SignedAt
-                })
-                .ToList(),
+            SignatureSheet = copySignatures
+                ? original.SignatureSheet
+                    .Select(s => new Signature
+                    {
+                        Id = Guid.NewGuid(),
+                        RequiresSignatureId = s.RequiresSignatureId,
+                        OperationalRestrictionId = newRestrictionId,
+                        RestrictionVersion = s.RestrictionVersion,
+                        SigneeId = s.SigneeId,
+                        SigneeRole = s.SigneeRole,
+                        SignedAt = s.SignedAt
+                    })
+                    .ToList()
+                : new List<Signature>(),
             State = original.State,
             StartDate = original.StartDate,
             EndDate = original.EndDate,
