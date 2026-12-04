@@ -346,7 +346,8 @@ public sealed class CancellationReminderTests : IDisposable
             OperationalRestrictionId = original.RestrictionId,
             SigneeId = signerId,
             SigneeRole = "Test",
-            SignedAt = DateTime.UtcNow.AddMinutes(-20)
+            SignedAt = DateTime.UtcNow.AddMinutes(-20),
+            RestrictionVersion = 1,
         })
         .ToList();
 

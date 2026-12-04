@@ -31,7 +31,7 @@ public class OperationalRestrictionService
         ISignatureService signatureService,
         INotificationService? notificationService = null,
         ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
-        CancellationReminderService? cancellationReminderService = null)
+        CancellationReminderService? cancellationReminderService = null,
         IRestrictionEventBroadcaster? eventBroadcaster = null,
         IUserRepository? userRepository = null)
     {
