@@ -9,4 +9,9 @@ public sealed class CancellationAwarenessStatusDto
     public Guid? RecordedByUserId { get; init; }
     public string? RecordedByName { get; init; }
     public DateTime? RecordedAt { get; init; }
+
+    // MET-C-020: Cancellation reminder schedule.
+    public DateTime? LastReminderAt { get; init; }
+    public DateTime? NextReminderAt { get; init; }
+    public int? ReminderIntervalMinutes { get; init; }
 }

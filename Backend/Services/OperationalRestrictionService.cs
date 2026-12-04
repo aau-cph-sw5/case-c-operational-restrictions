@@ -19,6 +19,7 @@ public class OperationalRestrictionService
     private readonly ISignatureService _signatureService;
     private readonly INotificationService? _notificationService;
     private readonly ICancellationAwarenessRepository? _cancellationAwarenessRepository;
+    private readonly CancellationReminderService? _cancellationReminderService;
     private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
     private readonly IUserRepository? _userRepository;
 
@@ -30,6 +31,7 @@ public class OperationalRestrictionService
         ISignatureService signatureService,
         INotificationService? notificationService = null,
         ICancellationAwarenessRepository? cancellationAwarenessRepository = null,
+        CancellationReminderService? cancellationReminderService = null,
         IRestrictionEventBroadcaster? eventBroadcaster = null,
         IUserRepository? userRepository = null)
     {
@@ -41,6 +43,7 @@ public class OperationalRestrictionService
             ?? throw new ArgumentNullException(nameof(signatureService));
         _notificationService = notificationService;
         _cancellationAwarenessRepository = cancellationAwarenessRepository;
+        _cancellationReminderService = cancellationReminderService;
         _eventBroadcaster = eventBroadcaster;
         _userRepository = userRepository;
     }
@@ -575,17 +578,35 @@ public class OperationalRestrictionService
             var status = record?.Outcome.ToString()
                 ?? (restriction.State == RestrictionState.OutOfForce ? "NotTracked" : "Pending");
 
+            // MET-C-020: expose the reminder schedule for cancellation awareness.
+            var isOutstanding = status == "Pending"
+              && restriction.State is
+                (RestrictionState.PendingCancellation
+                   or RestrictionState.CancellationApproved);
+
+            var schedule = _cancellationReminderService == null
+                ? (LastReminderAt: (DateTime?)null,
+                 NextReminderAt: (DateTime?)null,
+                 ReminderIntervalMinutes: (int?)null)
+                : await _cancellationReminderService.GetReminderScheduleAsync(
+                 originalId,
+                  signerId,
+                 isOutstanding);
+
             statuses.Add(new CancellationAwarenessStatusDto
             {
                 SignerId = signerId,
                 SignerName = record?.ImplementationSignerName
-                    ?? await awarenessRepository.GetUserNameAsync(signerId)
-                    ?? signerId.ToString(),
+                   ?? await awarenessRepository.GetUserNameAsync(signerId)
+                   ?? signerId.ToString(),
                 Status = status,
                 Reason = record?.Reason,
                 RecordedByUserId = record?.ActorId,
                 RecordedByName = record?.ActorName,
-                RecordedAt = record?.OccurredAt
+                RecordedAt = record?.OccurredAt,
+                LastReminderAt = schedule.LastReminderAt,
+                NextReminderAt = schedule.NextReminderAt,
+                ReminderIntervalMinutes = schedule.ReminderIntervalMinutes
             });
         }
 

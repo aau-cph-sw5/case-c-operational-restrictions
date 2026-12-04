@@ -16,4 +16,10 @@ public interface INotificationService
     Task<bool> MarkAsReadAsync(Guid notificationId, Guid recipientUserId);
 
     Task UpdateAllNotificationsAsync();
+
+    Task ResolveCompletedCancellationNotificationsAsync(
+    CancellationToken cancellationToken = default)
+    => Task.CompletedTask;
+
 }
+

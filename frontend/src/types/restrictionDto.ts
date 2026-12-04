@@ -67,4 +67,7 @@ export interface CancellationAwarenessStatusDto {
   recordedByUserId: string | null;
   recordedByName: string | null;
   recordedAt: string | null;
+  lastReminderAt?: string | null;
+  nextReminderAt?: string | null;
+  reminderIntervalMinutes?: number | null;
 }
