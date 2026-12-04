@@ -1,14 +1,10 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ORNotificationCard } from "@/components/OverviewNotificationCard";
-import { getOverviewRestrictions } from "@/services/overviewApi";
-import { subscribeToRestrictionEvents } from "@/services/restrictionEventsApi";
-import { getSignatureStatuses } from "@/services/restrictionApi";
-import type { SignatureStatusDto } from "@/types/restrictionDto";
-import type { DrItem } from "@/types/overviewRestriction";
 import { isRestrictionApiError } from "@/types/restrictionApiError";
 import { AppHeader } from "../components/AppHeader";
 import { useRegister } from "../context/RegisterProvider";
@@ -22,7 +18,7 @@ export function OverviewPage() {
 
   const loading = register.loading && !register.data;
 
-  const error = register.error
+  const loadError = register.error
     ? isRestrictionApiError(register.error) && register.error.status === 401
       ? "Du er ikke logget ind."
       : "Driftsrestriktionerne kunne ikke hentes."
@@ -31,73 +27,7 @@ export function OverviewPage() {
   const [activeTab, setActiveTab] = useState<
     "kladde" | "alle" | "aktiv" | "arkiv"
   >("alle");
-
   const [searchQuery, setSearchQuery] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string>();
-  const fetchControllerRef = useRef<AbortController | null>(null);
-
-  const loadRestrictions = useCallback(async () => {
-    fetchControllerRef.current?.abort();
-    const controller = new AbortController();
-    fetchControllerRef.current = controller;
-
-    try {
-      const data = await getOverviewRestrictions(controller.signal);
-      if (controller.signal.aborted) return;
-
-      setRestrictions(data);
-      setError(null);
-
-      const results = await Promise.allSettled(
-        data.map((restriction) => getSignatureStatuses(restriction.id)),
-      );
-
-      if (controller.signal.aborted) return;
-
-      const statuses: Record<string, SignatureStatusDto[]> = {};
-
-      results.forEach((result, index) => {
-        if (result.status === "fulfilled") {
-          statuses[data[index].id] = result.value;
-        }
-      });
-
-      setSignatureStatuses(statuses);
-      setLastUpdated(clockTimeNow());
-    } catch (err: unknown) {
-      if (controller.signal.aborted) return;
-      if (isRestrictionApiError(err) && err.status === 401) {
-        setError("Du er ikke logget ind.");
-      } else {
-        setError("Driftsrestriktionerne kunne ikke hentes.");
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadRestrictions();
-
-    const unsubscribe = subscribeToRestrictionEvents(
-      () => {
-        void loadRestrictions();
-      },
-      {
-        onReconnect: () => {
-          void loadRestrictions();
-        },
-      },
-    );
-
-    return () => {
-      unsubscribe();
-      fetchControllerRef.current?.abort();
-    };
-  }, [loadRestrictions]);
 
   const kladdeCount = restrictions.filter(
     (item) => item.category === "kladde",
@@ -132,10 +62,7 @@ export function OverviewPage() {
       if (a.category === "arkiv" && b.category !== "arkiv") return 1;
       if (b.category === "arkiv" && a.category !== "arkiv") return -1;
 
-      const dateA = new Date(a.date);
-      const dateB = new Date(b.date);
-
-      return dateB.getTime() - dateA.getTime();
+      return new Date(b.date).getTime() - new Date(a.date).getTime();
     });
   }, [filteredItems]);
 
@@ -143,11 +70,11 @@ export function OverviewPage() {
     <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
       <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
         <AppHeader title="Alle Driftsrestriktioner">
-          <div className="grid grid-cols-4 gap-1 p-1 bg-white/60 backdrop-blur-sm rounded-full border border-border/40">
+          <div className="grid grid-cols-4 gap-1 rounded-full border border-border/40 bg-white/60 p-1 backdrop-blur-sm">
             <button
               onClick={() => setActiveTab("kladde")}
               className={cn(
-                "py-2 px-1 text-xs md:text-sm font-semibold rounded-full transition-all text-center truncate cursor-pointer",
+                "cursor-pointer truncate rounded-full px-1 py-2 text-center text-xs font-semibold transition-all md:text-sm",
                 activeTab === "kladde"
                   ? "bg-[#2563EB] text-white shadow-sm"
                   : "text-foreground hover:bg-black/5",
@@ -159,7 +86,7 @@ export function OverviewPage() {
             <button
               onClick={() => setActiveTab("alle")}
               className={cn(
-                "py-2 px-1 text-xs md:text-sm font-semibold rounded-full transition-all text-center truncate cursor-pointer",
+                "cursor-pointer truncate rounded-full px-1 py-2 text-center text-xs font-semibold transition-all md:text-sm",
                 activeTab === "alle"
                   ? "bg-[#2563EB] text-white shadow-sm"
                   : "text-foreground hover:bg-black/5",
@@ -171,7 +98,7 @@ export function OverviewPage() {
             <button
               onClick={() => setActiveTab("aktiv")}
               className={cn(
-                "py-2 px-1 text-xs md:text-sm font-semibold rounded-full transition-all text-center truncate cursor-pointer",
+                "cursor-pointer truncate rounded-full px-1 py-2 text-center text-xs font-semibold transition-all md:text-sm",
                 activeTab === "aktiv"
                   ? "bg-[#2563EB] text-white shadow-sm"
                   : "text-foreground hover:bg-black/5",
@@ -183,7 +110,7 @@ export function OverviewPage() {
             <button
               onClick={() => setActiveTab("arkiv")}
               className={cn(
-                "py-2 px-1 text-xs md:text-sm font-semibold rounded-full transition-all text-center truncate cursor-pointer",
+                "cursor-pointer truncate rounded-full px-1 py-2 text-center text-xs font-semibold transition-all md:text-sm",
                 activeTab === "arkiv"
                   ? "bg-[#2563EB] text-white shadow-sm"
                   : "text-foreground hover:bg-black/5",
@@ -194,17 +121,17 @@ export function OverviewPage() {
           </div>
 
           <div className="relative w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tryk her for at søge"
-              className="pl-9 bg-white border-border/80 h-11 text-base rounded-full shadow-xs focus-visible:ring-2 focus-visible:ring-primary"
+              className="h-11 rounded-full border-border/80 bg-white pl-9 text-base shadow-xs focus-visible:ring-2 focus-visible:ring-primary"
             />
           </div>
 
-          <div className="text-muted-foreground text-xs text-left">
+          <div className="text-left text-xs text-muted-foreground">
             Sidst synkroniseret:{" "}
             {register.lastSyncedAt
               ? new Date(register.lastSyncedAt).toLocaleString("da-DK")
@@ -230,9 +157,9 @@ export function OverviewPage() {
             >
               Henter driftsrestriktioner...
             </p>
-          ) : error && !register.data ? (
+          ) : loadError && !register.data ? (
             <p role="alert" className="py-16 text-center text-destructive">
-              {error}
+              {loadError}
             </p>
           ) : sortedItems.length > 0 ? (
             sortedItems.map((item) => (
@@ -246,11 +173,11 @@ export function OverviewPage() {
               />
             ))
           ) : (
-            <div className="text-center py-16 text-muted-foreground">
+            <div className="py-16 text-center text-muted-foreground">
               <p className="text-base font-medium">
                 Ingen driftsrestriktioner fundet
               </p>
-              <p className="text-sm mt-1">Prøv at søge efter noget andet.</p>
+              <p className="mt-1 text-sm">Prøv at søge efter noget andet.</p>
             </div>
           )}
         </main>
