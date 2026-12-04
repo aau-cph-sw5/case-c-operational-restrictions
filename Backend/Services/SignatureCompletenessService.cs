@@ -80,7 +80,9 @@ public class SignatureCompletenessService(AppDbContext appDbContext)
     private static SignatureCellDto ToCell(OperationalRestriction restriction, Guid operatorId)
     {
         var signature = restriction.SignatureSheet
-            .FirstOrDefault(s => s.SigneeId == operatorId);
+            .FirstOrDefault(s =>
+                s.SigneeId == operatorId
+                && s.RestrictionVersion == restriction.Version);
 
         return new SignatureCellDto
         {

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Backend.Authorization;
 using Backend.Exceptions;
 using Backend.Models.DTOs;
@@ -18,15 +20,20 @@ public class RestrictionsController : ApiControllerBase
     private static readonly Action<ILogger, Exception?> LogUnexpectedError =
         LoggerMessage.Define(LogLevel.Error, new EventId(0, nameof(LogUnexpectedError)), "Unexpected error");
 
+    private static readonly JsonSerializerOptions EventJsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly IOperationalRestrictionService _operationalRestrictionService;
     private readonly ILogger<RestrictionsController> _logger;
+    private readonly IRestrictionEventBroadcaster? _eventBroadcaster;
 
     public RestrictionsController(
         IOperationalRestrictionService operationalRestrictionService,
-        ILogger<RestrictionsController> logger)
+        ILogger<RestrictionsController> logger,
+        IRestrictionEventBroadcaster? eventBroadcaster = null)
     {
         _operationalRestrictionService = operationalRestrictionService;
         _logger = logger;
+        _eventBroadcaster = eventBroadcaster;
     }
 
     /// <summary>
@@ -45,6 +52,61 @@ public class RestrictionsController : ApiControllerBase
                 request with { CreatedBy = CurrentUserId });
 
             return CreatedAtAction(nameof(GetById), new { id = restriction.Id }, restriction);
+        }
+        catch (InvalidRestrictionPeriodException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Invalid restriction period",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+        catch (MissingRequiredRestrictionFieldException exception)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Missing required field",
+                Detail = exception.Message,
+                Status = StatusCodes.Status400BadRequest
+            });
+        }
+    }
+
+    /// <summary>
+    /// Updates a draft restriction. Only the originator may edit, and only while the
+    /// restriction is in Draft or ReturnedForChanges state. The edit is stored as a
+    /// new version (MET-C-021), so the previous version row is left untouched and the
+    /// overview still shows a single restriction.
+    /// </summary>
+    /// <response code="200">Returns the updated restriction (the new version)</response>
+    /// <response code="400">A required field is missing, or the end date is not after the start date</response>
+    /// <response code="403">The user is not the restriction originator, or has no role granting OperationalRestriction:Create</response>
+    /// <response code="404">The restriction was not found</response>
+    /// <response code="409">The restriction is not in Draft or ReturnedForChanges state</response>
+    [HttpPut("{id:guid}")]
+    [RequiresPermission(Permissions.OperationalRestrictionCreate)]
+    public async Task<ActionResult<OperationalRestrictionDto>> Update(Guid id, UpdateRestrictionRequest request)
+    {
+        try
+        {
+            var updated = await _operationalRestrictionService.EditRestrictionAsync(id, request, CurrentUserId);
+
+            return Ok(updated);
+        }
+        catch (OperationalRestrictionNotFoundException exception)
+        {
+            return NotFound(new { error = exception.Message });
+        }
+        catch (NotOriginatorException exception)
+        {
+            return StatusCode(
+                StatusCodes.Status403Forbidden,
+                new { error = exception.Message });
+        }
+        catch (OperationalRestrictionNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
         }
         catch (InvalidRestrictionPeriodException exception)
         {
@@ -103,12 +165,49 @@ public class RestrictionsController : ApiControllerBase
     }
 
     /// <summary>
+    /// Streams server-sent events whenever restrictions are created, transitioned, or signed.
+    /// </summary>
+    /// <response code="200">Opens a text/event-stream connection</response>
+    /// <response code="403">The user has no role granting OperationalRestriction:Read</response>
+    [HttpGet("events")]
+    [RequiresPermission(Permissions.OperationalRestrictionRead)]
+    public async Task StreamEvents(CancellationToken cancellationToken)
+    {
+        if (_eventBroadcaster is null)
+        {
+            Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        await Response.WriteAsync(": connected\n\n", cancellationToken);
+        await Response.Body.FlushAsync(cancellationToken);
+
+        try
+        {
+            await foreach (var restrictionEvent in _eventBroadcaster.SubscribeAsync(cancellationToken))
+            {
+                var payload = JsonSerializer.Serialize(restrictionEvent, EventJsonOptions);
+                await Response.WriteAsync($"event: restriction-updated\ndata: {payload}\n\n", cancellationToken);
+                await Response.Body.FlushAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Client disconnected.
+        }
+    }
+
+    /// <summary>
     /// Signs an operational restriction as its originator.
     /// </summary>
     /// <response code="403">The authenticated user is not the restriction originator</response>
     /// <response code="404">The operational restriction was not found</response>
     /// <response code="400">The restriction is missing required information</response>
-    /// <response code="409">The operational restriction is not in Draft state</response>
+    /// <response code="409">The operational restriction is not in Draft or ReturnedForChanges state</response>
     /// <response code="200">Returns the created immutable signature</response>
     /// <response code="403">The user has no role granting OperationalRestriction:Sign</response>
     [HttpPost("{id:guid}/sign")]
@@ -453,9 +552,9 @@ public class RestrictionsController : ApiControllerBase
                 new { error = "Only the restriction originator can provide the initial signature." });
         }
 
-        if (restriction.State != RestrictionState.Draft)
+        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
         {
-            return Conflict(new { error = "Only draft restrictions can be signed." });
+            return Conflict(new { error = "Only draft or returned-for-changes restrictions can be signed." });
         }
 
         if (IsMissingRequiredSignatureData(restriction))

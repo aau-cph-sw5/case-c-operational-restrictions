@@ -19,6 +19,7 @@ export type RestrictionStatus =
 
 export interface SignatureDto {
   signeeId: string;
+  restrictionVersion?: number;
   // Optional: the backend may only return the id. The UI falls back to the id.
   signeeName?: string;
   signeeRole: string;
@@ -30,6 +31,7 @@ export interface RestrictionHistoryEntry {
   fromState: string | null;
   toState: string;
   actorId: string;
+  actorName?: string | null;
   occurredAt: string;
 }
 

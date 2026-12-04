@@ -1,16 +1,16 @@
-﻿import { useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ORNotificationCard } from "@/components/OverviewNotificationCard";
 import { getOverviewRestrictions } from "@/services/overviewApi";
+import { subscribeToRestrictionEvents } from "@/services/restrictionEventsApi";
 import { getSignatureStatuses } from "@/services/restrictionApi";
 import type { SignatureStatusDto } from "@/types/restrictionDto";
 import type { DrItem } from "@/types/overviewRestriction";
 import { isRestrictionApiError } from "@/types/restrictionApiError";
 import { clockTimeNow } from "@/lib/dateFormat";
-import { AppHeader } from "../components/AppHeader";
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -25,47 +25,69 @@ export function OverviewPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string>();
+  const fetchControllerRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
+  const loadRestrictions = useCallback(async () => {
+    fetchControllerRef.current?.abort();
     const controller = new AbortController();
+    fetchControllerRef.current = controller;
 
-    getOverviewRestrictions(controller.signal)
-      .then(async (data) => {
-        if (controller.signal.aborted) return;
+    try {
+      const data = await getOverviewRestrictions(controller.signal);
+      if (controller.signal.aborted) return;
 
-        setRestrictions(data);
+      setRestrictions(data);
+      setError(null);
 
-        const results = await Promise.allSettled(
-          data.map((restriction) => getSignatureStatuses(restriction.id)),
-        );
+      const results = await Promise.allSettled(
+        data.map((restriction) => getSignatureStatuses(restriction.id)),
+      );
 
-        if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return;
 
-        const statuses: Record<string, SignatureStatusDto[]> = {};
+      const statuses: Record<string, SignatureStatusDto[]> = {};
 
-        results.forEach((result, index) => {
-          if (result.status === "fulfilled") {
-            statuses[data[index].id] = result.value;
-          }
-        });
-
-        setSignatureStatuses(statuses);
-      })
-      .catch((err: unknown) => {
-        if (controller.signal.aborted) return;
-        if (isRestrictionApiError(err) && err.status === 401) {
-          setError("Du er ikke logget ind.");
-        } else {
-          setError("Driftsrestriktionerne kunne ikke hentes.");
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          statuses[data[index].id] = result.value;
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
       });
 
-    setLastUpdated(clockTimeNow());
-    return () => controller.abort();
+      setSignatureStatuses(statuses);
+      setLastUpdated(clockTimeNow());
+    } catch (err: unknown) {
+      if (controller.signal.aborted) return;
+      if (isRestrictionApiError(err) && err.status === 401) {
+        setError("Du er ikke logget ind.");
+      } else {
+        setError("Driftsrestriktionerne kunne ikke hentes.");
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    void loadRestrictions();
+
+    const unsubscribe = subscribeToRestrictionEvents(
+      () => {
+        void loadRestrictions();
+      },
+      {
+        onReconnect: () => {
+          void loadRestrictions();
+        },
+      },
+    );
+
+    return () => {
+      unsubscribe();
+      fetchControllerRef.current?.abort();
+    };
+  }, [loadRestrictions]);
 
   const kladdeCount = restrictions.filter(
     (item) => item.category === "kladde",
@@ -103,10 +125,10 @@ export function OverviewPage() {
   }, [filteredItems]);
 
   return (
-    <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
-      <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
-        {/* Header*/}
-        <AppHeader title="Alle Driftsrestriktioner">
+    <div className="flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
+      <div className="flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
+        {/* Filters */}
+        <section className="flex shrink-0 flex-col gap-2.5 border-b border-border/60 px-4 py-3">
           {/* Subheader Filter Tabs*/}
           <div className="grid grid-cols-4 gap-1 p-1 bg-white/60 backdrop-blur-sm rounded-full border border-border/40">
             <button
@@ -169,7 +191,7 @@ export function OverviewPage() {
           <div className=" text-muted-foreground text-xs text-left">
             Sidst opdateret: {lastUpdated}
           </div>
-        </AppHeader>
+        </section>
 
         {/* Scrollable Card List Container */}
         <main className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-white p-3.5 pb-6">
@@ -191,7 +213,7 @@ export function OverviewPage() {
                 statusKey={item.statusKey}
                 title={item.title}
                 date={item.date}
-                signatureStatuses={signatureStatuses[item.id] ?? []}
+                signatureStatuses={signatureStatuses[item.id]}
                 onSeMere={() => navigate(`/restrictions/${item.id}`)}
               />
             ))

@@ -39,7 +39,7 @@ export const restrictionTexts = {
   signSubmit: "Underskriv og indsend til godkendelse",
   signing: "Underskriver...",
   edit: "Rediger",
-  editComingSoon: "Redigering er ikke implementeret endnu",
+  editDraft: "Rediger kladde",
   loading: "Henter restriktion...",
   backToHome: "Tilbage til forsiden",
   loadFailed: "Restriktionen kunne ikke hentes. Prøv igen.",
