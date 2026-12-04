@@ -2,7 +2,7 @@
 // Route-level screen component rendered by React Router for user authentication
 import { useState } from "react";
 import type { SubmitEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
