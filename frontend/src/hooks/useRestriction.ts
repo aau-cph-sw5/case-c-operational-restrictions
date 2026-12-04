@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { getRestrictionById } from "../services/restrictionApi";
 import { useRegister } from "../context/RegisterProvider";
@@ -35,8 +34,7 @@ export function useRestriction(id: string | undefined): UseRestrictionResult {
 
     let cancelled = false;
 
-    const cachedRestriction =
-      register.data?.details[restrictionId] ?? null;
+    const cachedRestriction = register.data?.details[restrictionId] ?? null;
 
     async function loadRestriction() {
       setLoading(true);
