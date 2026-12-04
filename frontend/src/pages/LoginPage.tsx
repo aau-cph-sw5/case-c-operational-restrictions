@@ -118,9 +118,6 @@ export function LoginPage() {
             </CardFooter>
           </form>
         </Card>
-        <p>
-          <Link to="/restrictions">Go to Overview page</Link>
-        </p>
       </div>
     </main>
   );
