@@ -11,7 +11,6 @@ import type { SignatureStatusDto } from "@/types/restrictionDto";
 import type { DrItem } from "@/types/overviewRestriction";
 import { isRestrictionApiError } from "@/types/restrictionApiError";
 import { clockTimeNow } from "@/lib/dateFormat";
-import { AppHeader } from "../components/AppHeader";
 
 export function OverviewPage() {
   const navigate = useNavigate();
@@ -126,10 +125,10 @@ export function OverviewPage() {
   }, [filteredItems]);
 
   return (
-    <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
-      <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
-        {/* Header*/}
-        <AppHeader title="Alle Driftsrestriktioner">
+    <div className="flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
+      <div className="flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
+        {/* Filters */}
+        <section className="flex shrink-0 flex-col gap-2.5 border-b border-border/60 px-4 py-3">
           {/* Subheader Filter Tabs*/}
           <div className="grid grid-cols-4 gap-1 p-1 bg-white/60 backdrop-blur-sm rounded-full border border-border/40">
             <button
@@ -192,7 +191,7 @@ export function OverviewPage() {
           <div className=" text-muted-foreground text-xs text-left">
             Sidst opdateret: {lastUpdated}
           </div>
-        </AppHeader>
+        </section>
 
         {/* Scrollable Card List Container */}
         <main className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-white p-3.5 pb-6">

@@ -4,9 +4,9 @@ import { RequiredSignaturesGate } from "./RequiredSignatures/RequiredSignaturesG
 
 export function AppLayout() {
   return (
-    <div className="flex min-h-svh flex-col bg-[#F8FAFC]">
+    <div className="flex h-svh flex-col bg-[#F8FAFC]">
       <RequiredSignaturesGate>
-        <main className="min-h-0 flex-1">
+        <main className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
         <BottomNav />

@@ -1,7 +1,7 @@
 ﻿import { ErrorAlert } from "@/components/common/ErrorAlert.tsx";
 import { ErrorPage } from "@/components/common/ErrorPage.tsx";
 import { SuccessAlert } from "@/components/common/SuccessAlert.tsx";
-import { TemporaryBackButton } from "@/components/common/TemporaryBackButton.tsx";
+import { BackButton } from "@/components/common/BackButton.tsx";
 import { RequestedChangesNotice } from "@/components/RestrictionDetail/RequestedChangesNotice.tsx";
 import { CancellationAwarenessPanel } from "@/components/RestrictionDetail/CancellationAwarenessPanel.tsx";
 import { RestrictionActions } from "@/components/RestrictionDetail/RestrictionActions.tsx";
@@ -408,7 +408,7 @@ export function RestrictionDetailPage() {
 
   return (
     <main className={pageClasses}>
-      <TemporaryBackButton />
+      <BackButton />
 
       {navNotification && (
         <SuccessAlert testId="navigation-notification">

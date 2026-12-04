@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { BackButton } from "@/components/common/BackButton";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
 import { RestrictionDetails } from "@/components/RestrictionDetail/RestrictionDetails";
 import { Button } from "@/components/ui/button";
@@ -107,7 +108,11 @@ export function RequiredSignaturesGate({
 
   return (
     <>
-      <div aria-hidden={blocked} inert={blocked}>
+      <div
+        aria-hidden={blocked}
+        inert={blocked}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         {children}
       </div>
 
@@ -128,15 +133,12 @@ export function RequiredSignaturesGate({
             {selected ? (
               <>
                 <header className="space-y-2 border-b p-4">
-                  <Button
-                    variant="ghost"
+                  <BackButton
+                    label="Tilbage til listen"
                     onClick={closeRestriction}
                     disabled={opening || signing}
                     className="px-0"
-                  >
-                    <ChevronLeft aria-hidden />
-                    Tilbage til listen
-                  </Button>
+                  />
                   <h1 id="shift-gate-title" className="text-xl font-bold">
                     {selected.title}
                   </h1>
