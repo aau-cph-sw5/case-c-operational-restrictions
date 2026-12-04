@@ -31,6 +31,7 @@ export interface RestrictionHistoryEntry {
   fromState: string | null;
   toState: string;
   actorId: string;
+  actorName?: string | null;
   occurredAt: string;
 }
 

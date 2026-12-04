@@ -26,12 +26,16 @@ export function useRestrictionPermissions(
   return useMemo(() => {
     const isDraft = restriction?.status === "Draft";
 
+    const isReturnedForChanges = restriction?.status === "ReturnedForChanges";
+
     const isOriginator =
       restriction !== null &&
       currentUser !== null &&
       currentUser.id === restriction.originatorUserId;
 
-    const canSign = isDraft && isOriginator;
+    // A restriction returned for changes can be edited and signed (resubmitted)
+    // by its originator, just like a draft.
+    const canSign = (isDraft || isReturnedForChanges) && isOriginator;
 
     const isAwaitingDomApproval =
       restriction?.status === "PendingDOMApproval" ||

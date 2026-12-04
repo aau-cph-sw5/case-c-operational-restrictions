@@ -1,5 +1,9 @@
 import { RestrictionInfoCard } from "@/components/RestrictionInfoCard.tsx";
-import { formatLocal, formatUtc } from "@/lib/dateFormat.ts";
+import {
+  formatDateTimeDash,
+  formatLocalDash,
+  formatUtc,
+} from "@/lib/dateFormat.ts";
 import { normalizeStatus, statusLabels } from "@/lib/restrictionStatus.ts";
 import { restrictionTexts as t } from "@/lib/restrictionTexts.ts";
 import type { RestrictionDto } from "@/types/restrictionDto.ts";
@@ -8,7 +12,7 @@ const historyActionLabels: Record<string, string> = {
   CreateDraft: "Kladde oprettet",
   PendingDutyOperationsManagerApproval: "Indsendt til godkendelse",
   ReturnedForChanges: "Returneret til originator med ændringsanmodning",
-  Resubmit: "Genindsendt til godkendelse",
+  ResubmitForApproval: "Genindsendt til godkendelse",
   Approved: "Godkendt af Duty Operations Manager",
   PendingControlRoomSupervisorApproval: "Sendt videre til implementering",
   CancelledRefused: "Afvist",
@@ -20,8 +24,11 @@ const historyActionLabels: Record<string, string> = {
 
 export function RestrictionDetails({
   restriction,
+  knownUsers = {},
 }: {
   restriction: RestrictionDto;
+  // Display-name fallback for history actors when the API carries no name.
+  knownUsers?: Record<string, string>;
 }) {
   return (
     <section aria-label="Detaljer" className="space-y-2">
@@ -39,25 +46,29 @@ export function RestrictionDetails({
       )}
 
       <RestrictionInfoCard label={t.startDate}>
-        <p data-testid="start-local">{formatLocal(restriction.startDate)}</p>
+        <p data-testid="start-local">
+          {formatLocalDash(restriction.startDate)}
+        </p>
         <p
           data-testid="start-utc"
           className="text-[20px] font-normal text-[#6B6B6B]"
         >
-          {formatUtc(restriction.startDate)}
+          {formatDateTimeDash(restriction.startDate)}
         </p>
       </RestrictionInfoCard>
 
       <RestrictionInfoCard label={t.endDate}>
         <p data-testid="end-local">
-          {restriction.endDate ? formatLocal(restriction.endDate) : t.noEndDate}
+          {restriction.endDate
+            ? formatLocalDash(restriction.endDate)
+            : t.noEndDate}
         </p>
         {restriction.endDate && (
           <p
             data-testid="end-utc"
             className="text-[20px] font-normal text-[#6B6B6B]"
           >
-            {formatUtc(restriction.endDate)}
+            {formatDateTimeDash(restriction.endDate)}
           </p>
         )}
       </RestrictionInfoCard>
@@ -100,7 +111,10 @@ export function RestrictionDetails({
                   {historyActionLabels[event.action] ?? event.action}
                 </p>
                 <p className="text-sm text-[#6B6B6B]">
-                  {t.historyActor}: {event.actorId}
+                  {t.historyActor}:{" "}
+                  {event.actorName ??
+                    knownUsers[event.actorId] ??
+                    event.actorId}
                 </p>
                 <p className="text-sm text-[#6B6B6B]">
                   {event.fromState

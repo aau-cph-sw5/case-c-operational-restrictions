@@ -66,10 +66,12 @@ export function OverviewPage() {
   }, [filteredItems]);
 
   return (
-    <div className="flex min-h-0 w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
-      <div className="flex h-[calc(100svh-5rem)] w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
-        <AppHeader title="Alle Driftsrestriktioner">
-          <div className="grid grid-cols-4 gap-1 rounded-full border border-border/40 bg-white/60 p-1 backdrop-blur-sm">
+    <div className="flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none">
+      <div className="flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl">
+        {/* Filters */}
+        <section className="flex shrink-0 flex-col gap-2.5 border-b border-border/60 px-4 py-3">
+          {/* Subheader Filter Tabs*/}
+          <div className="grid grid-cols-4 gap-1 p-1 bg-white/60 backdrop-blur-sm rounded-full border border-border/40">
             <button
               onClick={() => setActiveTab("kladde")}
               className={cn(
@@ -136,7 +138,7 @@ export function OverviewPage() {
               ? new Date(register.lastSyncedAt).toLocaleString("da-DK")
               : "Ikke synkroniseret endnu"}
           </div>
-        </AppHeader>
+        </section>
 
         <main className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-white p-3.5 pb-6">
           {register.source === "cache" && (
@@ -167,7 +169,7 @@ export function OverviewPage() {
                 statusKey={item.statusKey}
                 title={item.title}
                 date={item.date}
-                signatureStatuses={signatureStatuses[item.id] ?? []}
+                signatureStatuses={signatureStatuses[item.id]}
                 onSeMere={() => navigate(`/restrictions/${item.id}`)}
               />
             ))

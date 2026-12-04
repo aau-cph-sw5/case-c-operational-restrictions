@@ -1,7 +1,7 @@
 ﻿import { ErrorAlert } from "@/components/common/ErrorAlert.tsx";
 import { ErrorPage } from "@/components/common/ErrorPage.tsx";
 import { SuccessAlert } from "@/components/common/SuccessAlert.tsx";
-import { TemporaryBackButton } from "@/components/common/TemporaryBackButton.tsx";
+import { BackButton } from "@/components/common/BackButton.tsx";
 import { RequestedChangesNotice } from "@/components/RestrictionDetail/RequestedChangesNotice.tsx";
 import { CancellationAwarenessPanel } from "@/components/RestrictionDetail/CancellationAwarenessPanel.tsx";
 import { RestrictionActions } from "@/components/RestrictionDetail/RestrictionActions.tsx";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/utils/signErrorMessages.ts";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { SignatureSection } from "../components/SignatureSection";
 import {
   type CancellationStep,
@@ -71,9 +71,11 @@ export function RestrictionDetailPage() {
   const { id } = useParams<{ id: string }>();
 
   const location = useLocation();
+  const navigate = useNavigate();
   const [signatureStatuses, setSignatureStatuses] = useState<
     SignatureStatusDto[]
   >([]);
+  const [signatureStatusesError, setSignatureStatusesError] = useState(false);
   const [cancellationAwareness, setCancellationAwareness] = useState<
     CancellationAwarenessStatusDto[]
   >([]);
@@ -130,6 +132,7 @@ export function RestrictionDetailPage() {
   useEffect(() => {
     if (!id) {
       setSignatureStatuses([]);
+      setSignatureStatusesError(false);
       return;
     }
 
@@ -137,11 +140,17 @@ export function RestrictionDetailPage() {
 
     getSignatureStatuses(id)
       .then((statuses) => {
-        if (!cancelled) setSignatureStatuses(statuses);
+        if (!cancelled) {
+          setSignatureStatuses(statuses);
+          setSignatureStatusesError(false);
+        }
       })
       .catch((error) => {
         console.error("Failed to load signature statuses:", error);
-        if (!cancelled) setSignatureStatuses([]);
+        if (!cancelled) {
+          setSignatureStatuses([]);
+          setSignatureStatusesError(true);
+        }
       });
 
     return () => {
@@ -426,7 +435,7 @@ export function RestrictionDetailPage() {
 
   return (
     <main className={pageClasses}>
-      <TemporaryBackButton />
+      <BackButton />
 
       {navNotification && (
         <SuccessAlert testId="navigation-notification">
@@ -450,7 +459,7 @@ export function RestrictionDetailPage() {
         <ReviewCommentCard comment={reviewComment} />
       )}
 
-      <RestrictionDetails restriction={restriction} />
+      <RestrictionDetails restriction={restriction} knownUsers={knownUsers} />
       {(restriction.status === "Closing" ||
         restriction.status === "CancellationApproved" ||
         (restriction.status === "OutOfForce" &&
@@ -471,7 +480,9 @@ export function RestrictionDetailPage() {
 
       <SignatureSection
         signatures={restriction.signatures}
-        signatureStatuses={signatureStatuses}
+        signatureStatuses={
+          signatureStatusesError ? undefined : signatureStatuses
+        }
         knownUsers={knownUsers}
         isDraft={restriction.status === "Draft"}
       />
@@ -504,6 +515,7 @@ export function RestrictionDetailPage() {
         canSign={canSign}
         signing={signing}
         onSign={handleSign}
+        onEdit={() => navigate(`/restrictions/${restriction.id}/edit`)}
         canApprove={canApprove}
         approving={approving}
         onApprove={handleApprove}

@@ -35,7 +35,11 @@ const CARD_STATUS: Record<
   { statusKey: DRStatus; category: OverviewCategory }
 > = {
   Draft: { statusKey: "kladde", category: "kladde" },
-  ReturnedForChanges: { statusKey: "kladde", category: "kladde" },
+  // Returned for changes stays in the Kladde tab, but gets its own badge.
+  ReturnedForChanges: {
+    statusKey: "aendringer_paakraevet",
+    category: "kladde",
+  },
   Empty: { statusKey: "kladde", category: "kladde" },
   Active: { statusKey: "aktiv", category: "aktiv" },
   AwaitingOperatorSignatures: { statusKey: "aktiv", category: "aktiv" },

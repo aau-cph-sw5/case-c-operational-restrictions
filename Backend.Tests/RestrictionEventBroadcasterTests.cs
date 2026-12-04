@@ -143,7 +143,7 @@ public class RestrictionEventBroadcasterTests
         var broadcaster = new RestrictionEventBroadcaster();
         var signatureService = new SignatureService(dbContext, broadcaster);
 
-        var restrictionId = Guid.NewGuid();
+        var restrictionId = dbContext.OperationalRestrictions.Select(restriction => restriction.RestrictionId).First();
         var requiredSignatures = signatureService.CreateRequiredSignatures(restrictionId);
         var required = requiredSignatures.First();
 
