@@ -74,6 +74,7 @@ const signButton = () =>
 describe("remote signing", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.getSigningAttemptStatus.mockResolvedValue({ status: "NotSigned" });
     mocks.getCurrentUser.mockResolvedValue(originator);
     mocks.getRestrictionById.mockResolvedValue(draft);
   });
@@ -136,6 +137,59 @@ describe("remote signing", () => {
     expect(firstKey).toMatch(/^[0-9a-f-]{36}$/);
     // The server answered with a refusal, so that attempt is over.
     expect(secondKey).not.toBe(firstKey);
+  });
+
+  describe("when the server answers with a conflict", () => {
+    const conflict = () =>
+      Object.assign(new Error("HTTP 409"), { status: 409 });
+
+    it("shows the signature when the same attempt had already committed", async () => {
+      // A retry that overtook the first request is refused with 409, but the
+      // first request committed the signature.
+      mocks.signRestriction.mockRejectedValue(conflict());
+      mocks.getSigningAttemptStatus.mockResolvedValue({
+        status: "Signed",
+        signature: signed.signatures[0],
+      });
+      mocks.getRestrictionById
+        .mockResolvedValueOnce(draft)
+        .mockResolvedValueOnce(signed);
+      renderPage();
+      await screen.findByText("restriction-1");
+
+      fireEvent.click(signButton()!);
+
+      await screen.findByTestId("signature-block");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      const [, attemptKey] = mocks.signRestriction.mock.calls[0];
+      expect(mocks.getSigningAttemptStatus).toHaveBeenCalledWith(attemptKey);
+    });
+
+    it("shows the conflict when the attempt left no signature", async () => {
+      mocks.signRestriction.mockRejectedValue(conflict());
+      renderPage();
+      await screen.findByText("restriction-1");
+
+      fireEvent.click(signButton()!);
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByTestId("status-badge")).toHaveTextContent("Kladde");
+      expect(signButton()).toBeEnabled();
+    });
+
+    it("offers no sign button when the conflict cannot be checked", async () => {
+      mocks.signRestriction.mockRejectedValue(conflict());
+      mocks.getSigningAttemptStatus.mockRejectedValue(connectionDropped());
+      renderPage();
+      await screen.findByText("restriction-1");
+
+      fireEvent.click(signButton()!);
+
+      expect(
+        await screen.findByTestId("signing-outcome-unknown"),
+      ).toBeInTheDocument();
+      expect(signButton()).not.toBeInTheDocument();
+    });
   });
 
   describe("when the connection drops during signing", () => {

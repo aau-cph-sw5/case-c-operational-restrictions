@@ -32,6 +32,13 @@ function isDefiniteRefusal(error: unknown): boolean {
   return isRestrictionApiError(error) && error.status < 500;
 }
 
+// A conflict can also mean that an earlier send of this same attempt already
+// committed the signature (a retry that overtook the first request, or one
+// whose answer was lost). So it is checked with the server before it is shown.
+function isConflict(error: unknown): boolean {
+  return isRestrictionApiError(error) && error.status === 409;
+}
+
 export function useSigningAttempt<TResult>({
   send,
   onSigned,
@@ -65,12 +72,33 @@ export function useSigningAttempt<TResult>({
       setError(t.signNotRecorded);
       setPhase("idle");
     } catch (statusError) {
-      if (isRestrictionApiError(statusError) && statusError.status === 401) {
-        setError(t.sessionExpired);
-        setPhase("idle");
+      handleStatusCheckFailure(statusError);
+    }
+  }
+
+  function handleStatusCheckFailure(statusError: unknown) {
+    if (isRestrictionApiError(statusError) && statusError.status === 401) {
+      setError(t.sessionExpired);
+      setPhase("idle");
+      return;
+    }
+    setPhase("outcomeUnknown");
+  }
+
+  async function resolveConflict(key: string, conflict: unknown) {
+    setPhase("signing");
+    try {
+      const status = await getSigningAttemptStatus(key);
+      if (status.status === "Signed") {
+        await confirmSigned();
         return;
       }
-      setPhase("outcomeUnknown");
+      // Nothing was recorded for this attempt, so the conflict is the answer.
+      attemptKey.current = null;
+      setError(errorMessage(conflict));
+      setPhase("idle");
+    } catch (statusError) {
+      handleStatusCheckFailure(statusError);
     }
   }
 
@@ -84,6 +112,10 @@ export function useSigningAttempt<TResult>({
     try {
       result = await send(key);
     } catch (sendError) {
+      if (isConflict(sendError)) {
+        await resolveConflict(key, sendError);
+        return;
+      }
       if (isDefiniteRefusal(sendError)) {
         attemptKey.current = null;
         setError(errorMessage(sendError));

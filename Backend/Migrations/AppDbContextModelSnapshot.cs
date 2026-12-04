@@ -253,6 +253,8 @@ namespace Backend.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AttemptKey", "SigneeId");
+
                     b.HasIndex("OperationalRestrictionId");
 
                     b.ToTable("Signature");

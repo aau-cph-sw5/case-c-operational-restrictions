@@ -21,6 +21,10 @@ public abstract class ApiControllerBase : ControllerBase
         }
     }
 
+    // Cancelled when the client drops the request. It only cancels waiting for the signing gate;
+    // a signing action that has started is never interrupted.
+    protected CancellationToken RequestCancellationToken => HttpContext?.RequestAborted ?? CancellationToken.None;
+
     protected ActionResult InvalidAttemptKeyResult() =>
         BadRequest(new ProblemDetails
         {

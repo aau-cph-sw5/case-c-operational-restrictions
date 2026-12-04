@@ -84,7 +84,8 @@ public class SignatureController : ApiControllerBase
     [Authorize]
     public async Task<ActionResult<SigningAttemptStatusDto>> GetAttemptStatus(Guid attemptKey)
     {
-        var signature = await _signatureService.FindReplayAsync(attemptKey, CurrentUserId);
+        var signature = await _signatureService.FindCommittedSignatureAsync(
+            attemptKey, CurrentUserId, RequestCancellationToken);
 
         return Ok(new SigningAttemptStatusDto
         {

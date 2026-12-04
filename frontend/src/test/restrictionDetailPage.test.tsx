@@ -80,6 +80,8 @@ const signButton = () =>
 describe("RestrictionDetailPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // A conflict is checked with the server; by default the attempt left no signature.
+    mocks.getSigningAttemptStatus.mockResolvedValue({ status: "NotSigned" });
     mocks.getCurrentUser.mockResolvedValue(originator);
     mocks.getRestrictionById.mockResolvedValue(draft);
   });

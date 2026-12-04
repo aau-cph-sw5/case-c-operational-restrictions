@@ -1,3 +1,4 @@
+using Backend.Authorization;
 using Backend.Data;
 using Backend.Exceptions;
 using Backend.Lifecycle;
@@ -143,7 +144,10 @@ public class OperationalRestrictionService
     }
 
     public async Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(
-        Guid id, Guid signerId, SigningContext? signingContext = null)
+        Guid id,
+        Guid signerId,
+        SigningContext? signingContext = null,
+        CancellationToken cancellationToken = default)
     {
         if (_signatureService == null)
             throw new InvalidOperationException("SignatureService is not configured.");
@@ -154,6 +158,13 @@ public class OperationalRestrictionService
         // so the signature is either committed or gone, never in between.
         return await signatureService.RunExclusiveAsync(async () =>
         {
+            // Before the state check: a retry of an attempt that already committed gets that
+            // signature back, even though the restriction is no longer a draft.
+            var committed = await FindCommittedSignatureAsync(
+                signingContext, signerId, RoleNames.Originator, id, cancellationToken);
+            if (committed != null)
+                return committed;
+
             var restriction = await _repository.GetByIdAsync(id)
                 ?? throw new OperationalRestrictionNotFoundException(id);
 
@@ -183,20 +194,49 @@ public class OperationalRestrictionService
 
                 throw;
             }
-        });
+        }, cancellationToken);
     }
 
-    /// <summary>
-    /// Returns the signature committed by an earlier attempt with this key, or null if that attempt
-    /// left none. Used so a retry after a lost response gets the committed result back.
-    /// </summary>
-    public async Task<Signature?> FindReplayedSignatureAsync(
-        Guid attemptKey, Guid signerId, string expectedRole)
+    // Must run inside the signing gate. Returns the signature an earlier attempt with this key
+    // committed, or null if that attempt left none. A key that was used for another signing action
+    // or another restriction is refused, so a retry can never be answered with a signature that
+    // belongs somewhere else.
+    private async Task<Signature?> FindCommittedSignatureAsync(
+        SigningContext? signingContext,
+        Guid signerId,
+        string expectedRole,
+        Guid restrictionId,
+        CancellationToken cancellationToken)
     {
-        if (_signatureService == null)
+        if (_signatureService == null || signingContext?.AttemptKey is not { } attemptKey)
             return null;
 
-        return await _signatureService.FindReplayAsync(attemptKey, signerId, expectedRole);
+        var existing = await _signatureService.FindSignatureAsync(attemptKey, signerId, cancellationToken);
+        if (existing == null)
+            return null;
+
+        if (existing.SigneeRole != expectedRole
+            || !await IsSameRestrictionAsync(existing.OperationalRestrictionId, restrictionId))
+        {
+            throw new AttemptKeyReusedException(attemptKey);
+        }
+
+        return existing;
+    }
+
+    // Two version ids belong to the same restriction when they share the original restriction.
+    private async Task<bool> IsSameRestrictionAsync(Guid versionId, Guid otherVersionId)
+    {
+        if (versionId == otherVersionId)
+            return true;
+
+        var version = await _repository.GetByIdAsync(versionId);
+        var otherVersion = await _repository.GetByIdAsync(otherVersionId);
+        if (version == null || otherVersion == null)
+            return false;
+
+        return (version.OriginalOperationalRestrictionId ?? version.RestrictionId)
+            == (otherVersion.OriginalOperationalRestrictionId ?? otherVersion.RestrictionId);
     }
 
 
@@ -205,7 +245,10 @@ public class OperationalRestrictionService
     /// Only users with the ControlroomSupervisor role may sign.
     /// </summary>
     public async Task<Signature> SignControlRoomSupervisorApprovalAsync(
-        Guid id, Guid signerId, SigningContext? signingContext = null)
+        Guid id,
+        Guid signerId,
+        SigningContext? signingContext = null,
+        CancellationToken cancellationToken = default)
     {
         if (_signatureService == null)
             throw new InvalidOperationException("SignatureService is not configured.");
@@ -214,6 +257,11 @@ public class OperationalRestrictionService
 
         return await signatureService.RunExclusiveAsync(async () =>
         {
+            var committed = await FindCommittedSignatureAsync(
+                signingContext, signerId, RoleNames.ControlroomSupervisor, id, cancellationToken);
+            if (committed != null)
+                return committed;
+
             var restriction = await _repository.GetByIdAsync(id)
                 ?? throw new OperationalRestrictionNotFoundException(id);
 
@@ -245,7 +293,7 @@ public class OperationalRestrictionService
 
                 throw;
             }
-        });
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -509,8 +557,7 @@ public class OperationalRestrictionService
                     SigneeRole = s.SigneeRole,
                     SignedAt = s.SignedAt,
                     DeviceClass = s.DeviceClass,
-                    UserAgent = s.UserAgent,
-                    AttemptKey = s.AttemptKey
+                    UserAgent = s.UserAgent
                 })
                 .ToList(),
             State = original.State,

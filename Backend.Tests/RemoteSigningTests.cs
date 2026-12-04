@@ -32,6 +32,17 @@ public class DeviceClassResolverTests
         "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
     private const string WindowsChrome =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+    // Older touch laptops send "Tablet PC 2.0" even though they run Windows.
+    private const string WindowsTouchLaptop =
+        "Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Tablet PC 2.0; Trident/6.0)";
+    private const string WindowsEdgeLegacy =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0 Safari/537.36 Edge/18.19041";
+    private const string MacSilk =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Silk/124.1 Safari/537.36";
+    private const string PlayBook =
+        "Mozilla/5.0 (PlayBook; U; RIM Tablet OS 2.1.0; en-US) AppleWebKit/536.2+ (KHTML, like Gecko) Version/7.2.1.0 Safari/536.2+";
+    private const string KindleFire =
+        "Mozilla/5.0 (Linux; Android 9; KFMAWI) AppleWebKit/537.36 (KHTML, like Gecko) Silk/124.0 like Chrome/124.0 Safari/537.36";
     private const string MacSafari =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15";
 
@@ -44,6 +55,11 @@ public class DeviceClassResolverTests
     [InlineData(MacSafari, DeviceClass.Desktop)]
     [InlineData("", DeviceClass.Unknown)]
     [InlineData("curl/8.5.0", DeviceClass.Unknown)]
+    [InlineData(WindowsTouchLaptop, DeviceClass.Desktop)]
+    [InlineData(WindowsEdgeLegacy, DeviceClass.Desktop)]
+    [InlineData(MacSilk, DeviceClass.Desktop)]
+    [InlineData(PlayBook, DeviceClass.Tablet)]
+    [InlineData(KindleFire, DeviceClass.Tablet)]
     public void ResolveClassifiesUserAgent(string userAgent, DeviceClass expected)
     {
         Assert.Equal(expected, DeviceClassResolver.Resolve(userAgent, null));
@@ -134,7 +150,7 @@ public class RemoteSigningTests
     }
 
     [Fact]
-    public async Task DeviceClassIsKeptWhenTheSignatureIsCopiedToANewVersion()
+    public async Task DeviceClassIsKeptButTheAttemptKeyIsNotCopiedToANewVersion()
     {
         var restriction = await AddRestrictionAsync(RestrictionState.Draft);
         var attemptKey = Guid.NewGuid();
@@ -155,7 +171,8 @@ public class RemoteSigningTests
         var copied = Assert.Single(nextVersion.SignatureSheet);
         Assert.Equal(DeviceClass.Phone, copied.DeviceClass);
         Assert.Equal(PhoneAgent, copied.UserAgent);
-        Assert.Equal(attemptKey, copied.AttemptKey);
+        // Only the signature the attempt created carries the key, so a lookup by key finds one row.
+        Assert.Null(copied.AttemptKey);
     }
 
     [Fact]
@@ -263,7 +280,8 @@ public class RemoteSigningTests
         });
         await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
 
-        var found = _signatureService.FindByAttemptKey(attemptKey, restriction.OriginatorUserId);
+        var found = await _signatureService.FindCommittedSignatureAsync(
+            attemptKey, restriction.OriginatorUserId, TestContext.Current.CancellationToken);
 
         Assert.NotNull(found);
         Assert.Equal(DeviceClass.Phone, found.DeviceClass);
@@ -278,7 +296,8 @@ public class RemoteSigningTests
 
         Assert.IsType<ConflictObjectResult>(await controller.Sign(restriction.RestrictionId));
 
-        Assert.Null(_signatureService.FindByAttemptKey(attemptKey, restriction.OriginatorUserId));
+        Assert.Null(await _signatureService.FindCommittedSignatureAsync(
+            attemptKey, restriction.OriginatorUserId, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -304,6 +323,96 @@ public class RemoteSigningTests
         var result = await controller.Sign(restriction.RestrictionId);
 
         Assert.Equal(StatusCodes.Status400BadRequest, Assert.IsType<BadRequestObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public async Task KeyReusedOnADifferentRestrictionIsRefusedAndLeavesItUnsigned()
+    {
+        var originator = Guid.NewGuid();
+        var first = await AddRestrictionAsync(RestrictionState.Draft, originator);
+        var second = await AddRestrictionAsync(RestrictionState.Draft, originator);
+        var attemptKey = Guid.NewGuid();
+        var controller = CreateController(originator, PhoneAgent, attemptKey);
+        await controller.Sign(first.RestrictionId);
+
+        var result = await controller.Sign(second.RestrictionId);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        var persistedSecond = await _dbContext.OperationalRestrictions
+            .AsNoTracking()
+            .SingleAsync(r => r.RestrictionId == second.RestrictionId, TestContext.Current.CancellationToken);
+        Assert.Equal(RestrictionState.Draft, persistedSecond.State);
+        Assert.Null(_signatureService.GetOriginatorSignature(second.RestrictionId));
+    }
+
+    [Fact]
+    public async Task SignForImplementationWorksOnTheLatestVersionNotTheRouteId()
+    {
+        // The route id is the oldest version; the latest version is the one awaiting the supervisor.
+        var oldest = await AddRestrictionAsync(RestrictionState.PendingDutyOperationsManagerApproval, version: 1);
+        await AddRestrictionAsync(
+            RestrictionState.PendingControlRoomSupervisorApproval,
+            oldest.OriginatorUserId,
+            oldest.RestrictionId,
+            version: 2);
+        var controller = CreateController(Guid.NewGuid(), DesktopAgent);
+
+        var result = await controller.SignForImplementation(oldest.RestrictionId);
+
+        // The state check passes on the latest version, so the caller is stopped for not being
+        // a control room supervisor. Using the route id would have answered 409.
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsType<ObjectResult>(result).StatusCode);
+    }
+
+    [Fact]
+    public void OperatorKeyReusedOnADifferentRequiredSignatureIsRefused()
+    {
+        var first = _signatureService.CreateRequiredSignatures(Guid.NewGuid()).First();
+        var second = _signatureService.CreateRequiredSignatures(Guid.NewGuid())
+            .First(required => required.SigneeId == first.SigneeId);
+        var context = new SigningContext(DeviceClass.Phone, PhoneAgent, Guid.NewGuid());
+        _signatureService.Sign(first.Id, first.SigneeId, context);
+
+        Assert.Throws<AttemptKeyReusedException>(
+            () => _signatureService.Sign(second.Id, second.SigneeId, context));
+        Assert.Equal(RequiresSignatureStatus.PendingSignature, second.RequiresSignatureStatus);
+    }
+
+    [Fact]
+    public async Task WaitingForTheSigningGateCanBeCancelled()
+    {
+        var release = new TaskCompletionSource();
+        var holdingTheGate = _signatureService.RunExclusiveAsync(async () =>
+        {
+            await release.Task;
+            return 1;
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => _signatureService.RunExclusiveAsync(() => Task.FromResult(2), cancelled.Token));
+        }
+        finally
+        {
+            release.SetResult();
+            await holdingTheGate;
+        }
+    }
+
+    [Fact]
+    public void SignatureTableHasAnIndexOnAttemptKeyAndSignee()
+    {
+        var entityType = _dbContext.Model.FindEntityType(typeof(Signature));
+
+        Assert.NotNull(entityType);
+        Assert.Contains(
+            entityType.GetIndexes(),
+            index => index.Properties.Select(property => property.Name)
+                .SequenceEqual(new[] { nameof(Signature.AttemptKey), nameof(Signature.SigneeId) }));
     }
 
     [Fact]
@@ -370,15 +479,21 @@ public class RemoteSigningTests
         Assert.Equal(SigningAttemptStatusDto.NotSignedStatus, status.Status);
     }
 
-    private async Task<OperationalRestriction> AddRestrictionAsync(RestrictionState state)
+    private async Task<OperationalRestriction> AddRestrictionAsync(
+        RestrictionState state,
+        Guid? originatorUserId = null,
+        Guid? originalRestrictionId = null,
+        int version = 0)
     {
-        var originator = Guid.NewGuid();
+        var originator = originatorUserId ?? Guid.NewGuid();
         var restriction = new OperationalRestriction
         {
             RestrictionId = Guid.NewGuid(),
             OriginatorUserId = originator,
             CreatedBy = originator,
             State = state,
+            OriginalOperationalRestrictionId = originalRestrictionId,
+            Version = version,
             StartDate = DateTime.UtcNow.Date,
             EndDate = DateTime.UtcNow.Date.AddDays(1),
             CreatedAt = DateTime.UtcNow,

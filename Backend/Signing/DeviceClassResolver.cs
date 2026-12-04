@@ -10,16 +10,18 @@ public static class DeviceClassResolver
 {
     public const int MaxUserAgentLength = 512;
 
-    private static readonly string[] TabletTokens = ["iPad", "Tablet", "Kindle", "Silk", "PlayBook"];
+    // A Windows or Mac user agent can contain "Tablet" (older touch laptops send "Tablet PC 2.0"),
+    // so these desktop operating systems are checked before the generic tablet tokens.
+    private static readonly string[] DesktopOperatingSystems = ["Windows NT", "Macintosh", "X11", "CrOS"];
     private static readonly string[] PhoneTokens = ["iPhone", "iPod", "Windows Phone"];
-    private static readonly string[] DesktopTokens = ["Windows NT", "Macintosh", "X11", "CrOS", "Linux"];
+    private static readonly string[] TabletTokens = ["Tablet", "Kindle", "Silk", "PlayBook"];
 
     public static DeviceClass Resolve(string? userAgent, string? mobileClientHint)
     {
         if (string.IsNullOrWhiteSpace(userAgent))
             return DeviceClass.Unknown;
 
-        if (ContainsAny(userAgent, TabletTokens))
+        if (userAgent.Contains("iPad", StringComparison.OrdinalIgnoreCase))
             return DeviceClass.Tablet;
 
         // Android phones say "Mobile" in the user agent, Android tablets do not.
@@ -31,7 +33,16 @@ public static class DeviceClassResolver
         if (ContainsAny(userAgent, PhoneTokens) || mobileClientHint?.Trim() == "?1")
             return DeviceClass.Phone;
 
-        return ContainsAny(userAgent, DesktopTokens) ? DeviceClass.Desktop : DeviceClass.Unknown;
+        if (ContainsAny(userAgent, DesktopOperatingSystems))
+            return DeviceClass.Desktop;
+
+        if (ContainsAny(userAgent, TabletTokens))
+            return DeviceClass.Tablet;
+
+        // Android also says "Linux", so plain Linux is only a desktop once Android is ruled out.
+        return userAgent.Contains("Linux", StringComparison.OrdinalIgnoreCase)
+            ? DeviceClass.Desktop
+            : DeviceClass.Unknown;
     }
 
     // The raw string is kept so an auditor can re-check the coarse class.

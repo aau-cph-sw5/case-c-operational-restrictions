@@ -1,7 +1,6 @@
 using Backend.Authorization;
 using Backend.Exceptions;
 using Backend.Models.DTOs;
-using Backend.Models.Enums;
 using Backend.Models.Requests;
 using Backend.Services;
 
@@ -120,13 +119,6 @@ public class RestrictionsController : ApiControllerBase
             return InvalidAttemptKeyResult();
         }
 
-        // A retry of an attempt that already committed gets the committed signature back.
-        var replayed = await ReplayCommittedSignatureAsync(signingContext, RoleNames.Originator);
-        if (replayed is not null)
-        {
-            return replayed;
-        }
-
         OperationalRestrictionDto restriction;
         try
         {
@@ -231,12 +223,6 @@ public class RestrictionsController : ApiControllerBase
             return InvalidAttemptKeyResult();
         }
 
-        var replayed = await ReplayCommittedSignatureAsync(signingContext, RoleNames.ControlroomSupervisor);
-        if (replayed is not null)
-        {
-            return replayed;
-        }
-
         OperationalRestrictionDto restriction;
         try
         {
@@ -248,19 +234,13 @@ public class RestrictionsController : ApiControllerBase
             return NotFound(new { error = exception.Message });
         }
 
-        if (restriction.State != RestrictionState.PendingControlRoomSupervisorApproval)
-        {
-            return Conflict(new
-            {
-                error =
-                    "Only restrictions awaiting control room supervisor approval can be signed for implementation."
-            });
-        }
-
+        // The service works on a specific version, so it gets the latest one, not the route id.
+        // It also checks the state and answers a retry of an attempt that already signed.
         try
         {
             var signature =
-                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(id, CurrentUserId, signingContext);
+                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(
+                    restriction.Id, CurrentUserId, signingContext, RequestCancellationToken);
             return Ok(SignatureDto.FromDalEntity(signature));
         }
         catch (OperationalRestrictionNotFoundException exception)
@@ -279,6 +259,10 @@ public class RestrictionsController : ApiControllerBase
         {
             return Conflict(new { error = exception.Message });
         }
+        catch (AttemptKeyReusedException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
         catch (InvalidOperationException exception)
         {
             return Conflict(new { error = exception.Message });
@@ -286,6 +270,9 @@ public class RestrictionsController : ApiControllerBase
 
     }
 
+    // Checks who may sign and that the restriction is complete. Whether the restriction is still a draft,
+    // and whether this is a retry of an attempt that already signed it, is decided by the service while it
+    // holds the signing gate.
     private IActionResult? ValidateSigningRequirements(OperationalRestrictionDto restriction)
     {
         if (CurrentUserId == Guid.Empty || restriction.OriginatorUserId != CurrentUserId)
@@ -293,11 +280,6 @@ public class RestrictionsController : ApiControllerBase
             return StatusCode(
                 StatusCodes.Status403Forbidden,
                 new { error = "Only the restriction originator can provide the initial signature." });
-        }
-
-        if (restriction.State != RestrictionState.Draft)
-        {
-            return Conflict(new { error = "Only draft restrictions can be signed." });
         }
 
         if (IsMissingRequiredSignatureData(restriction))
@@ -314,34 +296,12 @@ public class RestrictionsController : ApiControllerBase
             || string.IsNullOrWhiteSpace(restriction.RestrictionDescription);
     }
 
-    // Answers a retry of a signing attempt that already committed. Returns null when the attempt
-    // has no key or left no signature, so the signing action proceeds as normal.
-    private async Task<IActionResult?> ReplayCommittedSignatureAsync(SigningContext signingContext, string expectedRole)
-    {
-        if (signingContext.AttemptKey is not { } attemptKey)
-        {
-            return null;
-        }
-
-        try
-        {
-            var signature = await _operationalRestrictionService
-                .FindReplayedSignatureAsync(attemptKey, CurrentUserId, expectedRole);
-
-            return signature is null ? null : Ok(SignatureDto.FromDalEntity(signature));
-        }
-        catch (AttemptKeyReusedException exception)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-    }
-
     private async Task<IActionResult> SignRestrictionAsync(Guid id, SigningContext signingContext)
     {
         try
         {
             var signature = await _operationalRestrictionService
-                .SignOriginatorAndAdvanceToPendingApprovalAsync(id, CurrentUserId, signingContext);
+                .SignOriginatorAndAdvanceToPendingApprovalAsync(id, CurrentUserId, signingContext, RequestCancellationToken);
             return Ok(SignatureDto.FromDalEntity(signature));
         }
         catch (OperationalRestrictionNotFoundException exception)
@@ -353,6 +313,10 @@ public class RestrictionsController : ApiControllerBase
             return Conflict(new { error = exception.Message });
         }
         catch (RequiresSignatureNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+        catch (AttemptKeyReusedException exception)
         {
             return Conflict(new { error = exception.Message });
         }
