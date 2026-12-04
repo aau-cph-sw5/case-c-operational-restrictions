@@ -223,15 +223,27 @@ export function RestrictionDetailPage() {
     setSigning(true);
     setSignError(null);
 
+    const restrictionId = restriction.id;
+
     try {
-      // The response may or may not carry the updated restriction; if not,
-      // re-fetch this one restriction so the signature block is shown.
-      const updated =
-        (await signRestriction(restriction.id)) ??
-        (await getRestrictionById(restriction.id));
-      setRestriction(updated);
+      const updated = await signRestriction(restrictionId);
+
+      if (updated) {
+        setRestriction(updated);
+      } else {
+        try {
+          const latestRestriction = await getRestrictionById(restrictionId);
+
+          setRestriction(latestRestriction);
+        } catch {
+          setSignError(
+            "Signeringen er gennemført, men " +
+              "restriktionen kunne ikke opdateres. " +
+              "Genindlæs siden, når forbindelsen er gendannet.",
+          );
+        }
+      }
     } catch (error) {
-      // State stays Draft; the restriction in memory is left untouched.
       setSignError(signErrorMessage(error));
     } finally {
       setSigning(false);
@@ -245,14 +257,29 @@ export function RestrictionDetailPage() {
     setSignForImplementationError(null);
     setSignForImplementationSuccess(false);
 
+    const restrictionId = restriction.id;
+
     try {
-      const signature = await signForImplementation(restriction.id);
-      setRestriction({
-        ...restriction,
-        status: "Active",
-        signatures: [...restriction.signatures, signature],
-      });
+      // First, let the backend commit the signature.
+      await signForImplementation(restrictionId);
+
+      // The server confirmed the signing request.
       setSignForImplementationSuccess(true);
+
+      try {
+        // MET-C-026: retrieve the actual latest restriction instead of constructing it locally.
+
+        const updatedRestriction = await getRestrictionById(restrictionId);
+
+        setRestriction(updatedRestriction);
+      } catch {
+        // Signing succeeded, but refreshing failed.
+        setSignForImplementationError(
+          "Signeringen er gennemført, men " +
+            "restriktionen kunne ikke opdateres. " +
+            "Genindlæs siden, når forbindelsen er gendannet.",
+        );
+      }
     } catch (error) {
       setSignForImplementationError(signForImplementationErrorMessage(error));
     } finally {

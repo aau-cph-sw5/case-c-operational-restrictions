@@ -1,12 +1,25 @@
-// TYPES / MODELS:
-// TypeScript interfaces and types defining domain models, state, and API contracts (matching backend DTOs)
-export type RestrictionApiError = Error & { status: number };
+export interface RestrictionApiError extends Error {
+  status: number;
+  code?: string;
+  latestVersionId?: string;
+}
 
 export function isRestrictionApiError(
   error: unknown,
 ): error is RestrictionApiError {
   return (
     error instanceof Error &&
-    typeof (error as { status?: unknown }).status === "number"
+    "status" in error &&
+    typeof error.status === "number"
+  );
+}
+
+export function isStaleVersionError(
+  error: unknown,
+): error is RestrictionApiError {
+  return (
+    isRestrictionApiError(error) &&
+    error.status === 409 &&
+    error.code === "STALE_VERSION"
   );
 }
