@@ -22,7 +22,8 @@ public interface IOperationalRestrictionService
 
     Task<OperationalRestrictionDto> EditRestrictionAsync(
           Guid id,
-          OperationalRestrictionDto updateRestrictionDto);
+          UpdateRestrictionRequest data,
+          Guid actorId);
 
     Task<OperationalRestrictionDto> SubmitForApprovalAsync(
           Guid id,
@@ -52,4 +53,30 @@ public interface IOperationalRestrictionService
     Task<OperationalRestrictionDto> ResubmitRestrictionAsync(
           Guid id,
           Guid actorId);
+    Task<Signature> SignControlRoomSupervisorApprovalAsync(
+          Guid id, Guid signerId);
+
+    Task<OperationalRestrictionDto> StartCancellationAsync(
+          Guid id,
+          Guid actorId);
+
+    Task<OperationalRestrictionDto> ApproveCancellationAsync(
+          Guid id,
+          Guid approverId);
+
+    Task<OperationalRestrictionDto> ControlRoomCancellationAsync(
+          Guid id,
+          Guid actorId);
+
+    Task<List<CancellationAwarenessStatusDto>> GetCancellationAwarenessAsync(Guid id, Guid currentUserId);
+
+    Task<List<CancellationAwarenessStatusDto>> ConfirmCancellationAwarenessAsync(
+          Guid id,
+          Guid signerId);
+
+    Task<List<CancellationAwarenessStatusDto>> RecordCancellationAwarenessUnobtainableAsync(
+          Guid id,
+          Guid signerId,
+          string reason,
+          Guid managerId);
 }

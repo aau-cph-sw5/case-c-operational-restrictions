@@ -1,5 +1,6 @@
 using System.Security.Claims;
 
+using Backend.Authorization;
 using Backend.Controllers;
 using Backend.Data;
 using Backend.Lifecycle;
@@ -11,19 +12,23 @@ using Backend.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Backend.Tests;
 
+[Collection("SignatureService")]
 public class RestrictionSigningTests
 {
     private readonly AppDbContext _dbContext;
     private readonly SignatureService _signatureService;
     private readonly OperationalRestrictionService _restrictionService;
+    private readonly ILogger<RestrictionsController> _logger;
 
     public RestrictionSigningTests()
     {
         _dbContext = TestDatabase.CreateSeededContext();
         _signatureService = new SignatureService(_dbContext);
+        _logger = new LoggerFactory().CreateLogger<RestrictionsController>();
 
         var lifecycle = new RestrictionLifecycleService(
             new IRestrictionGuard[]
@@ -59,17 +64,17 @@ public class RestrictionSigningTests
         var signature = Assert.IsType<SignatureDto>(result.Value);
         var persistedRestriction = await _dbContext.OperationalRestrictions
             .AsNoTracking()
-            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId);
+            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
 
         // The original version remains Draft, while a new version is created in PendingDutyOperationsManagerApproval
         var latestVersion = await _dbContext.OperationalRestrictions
             .AsNoTracking()
             .OrderByDescending(r => r.Version)
-            .FirstAsync(item => item.OriginalOperationalRestrictionId == restriction.RestrictionId);
+            .FirstAsync(item => item.OriginalOperationalRestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(latestVersion.RestrictionId, signature.OperationalRestrictionId);
         Assert.Equal(restriction.OriginatorUserId, signature.SigneeId);
-        Assert.Equal(UserRole.Originator, signature.SigneeRole);
+        Assert.Equal(RoleNames.Originator, signature.SigneeRole);
         Assert.Equal(RestrictionState.Draft, persistedRestriction.State);
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, latestVersion.State);
     }
@@ -85,7 +90,7 @@ public class RestrictionSigningTests
         var result = Assert.IsType<ObjectResult>(actionResult);
         var persistedRestriction = await _dbContext.OperationalRestrictions
             .AsNoTracking()
-            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId);
+            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(StatusCodes.Status403Forbidden, result.StatusCode);
         Assert.Equal(RestrictionState.Draft, persistedRestriction.State);
@@ -115,7 +120,7 @@ public class RestrictionSigningTests
 
         var persistedRestriction = await _dbContext.OperationalRestrictions
             .AsNoTracking()
-            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId);
+            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.IsType<ConflictObjectResult>(actionResult);
         Assert.Equal(RestrictionState.Draft, persistedRestriction.State);
@@ -143,7 +148,7 @@ public class RestrictionSigningTests
             CancellationDescription = "Cancellation"
         };
         _dbContext.OperationalRestrictions.Add(restriction);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var controller = CreateController(restriction.OriginatorUserId);
         var actionResult = await controller.Sign(restriction.RestrictionId);
@@ -153,7 +158,7 @@ public class RestrictionSigningTests
 
         var persisted = await _dbContext.OperationalRestrictions
             .AsNoTracking()
-            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId);
+            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(RestrictionState.Draft, persisted.State);
     }
 
@@ -176,7 +181,7 @@ public class RestrictionSigningTests
             CancellationDescription = "Cancellation"
         };
         _dbContext.OperationalRestrictions.Add(restriction);
-        await _dbContext.SaveChangesAsync();
+        await _dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var controller = CreateController(restriction.OriginatorUserId);
 
@@ -185,7 +190,7 @@ public class RestrictionSigningTests
         Assert.IsType<OkObjectResult>(actionResult);
         var persisted = await _dbContext.OperationalRestrictions
             .AsNoTracking()
-            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId);
+            .SingleAsync(item => item.RestrictionId == restriction.RestrictionId, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(RestrictionState.Draft, persisted.State);
     }
 
@@ -203,7 +208,7 @@ public class RestrictionSigningTests
         Assert.NotNull(dto.OriginatorSignature);
         Assert.Equal(signature.OperationalRestrictionId, dto.OriginatorSignature.OperationalRestrictionId);
         Assert.Equal(restriction.OriginatorUserId, dto.OriginatorSignature.SigneeId);
-        Assert.Equal(UserRole.Originator, dto.OriginatorSignature.SigneeRole);
+        Assert.Equal(RoleNames.Originator, dto.OriginatorSignature.SigneeRole);
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, dto.State);
     }
 
@@ -246,7 +251,7 @@ public class RestrictionSigningTests
 
     private RestrictionsController CreateController(Guid currentUserId)
     {
-        var controller = new RestrictionsController(_restrictionService)
+        var controller = new RestrictionsController(_restrictionService, _logger)
         {
             ControllerContext = new ControllerContext
             {

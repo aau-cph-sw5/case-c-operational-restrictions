@@ -1,4 +1,5 @@
 using Backend.Data;
+using Backend.Exceptions;
 using Backend.Lifecycle;
 using Backend.Models.DTOs;
 using Backend.Models.Entities;
@@ -12,7 +13,8 @@ public class OperationalRestrictionServiceTests
 {
     private static OperationalRestrictionService CreateService(
     FakeOperationalRestrictionRepository repository,
-    FakeRestrictionTransitionEventRepository? eventRepository = null)
+    FakeRestrictionTransitionEventRepository? eventRepository = null,
+    IUserRepository? userRepository = null)
     {
         var lifecycle = new RestrictionLifecycleService(
             new IRestrictionGuard[]
@@ -32,7 +34,55 @@ public class OperationalRestrictionServiceTests
             lifecycle,
             repository,
             eventRepository ?? new FakeRestrictionTransitionEventRepository(),
-            new FakeUnitOfWork());
+            new FakeUnitOfWork(),
+            new FakeSignatureService(),
+            userRepository: userRepository);
+    }
+
+    internal sealed class FakeSignatureService : ISignatureService
+    {
+        private readonly List<Signature> _signatures = new();
+
+        public Signature SignOriginator(Guid operationalRestrictionId, Guid signerUserId) =>
+            CreateSignature(operationalRestrictionId, signerUserId, "Originator");
+
+        public Signature? GetOriginatorSignature(Guid operationalRestrictionId) =>
+            _signatures.FirstOrDefault(signature =>
+                signature.OperationalRestrictionId == operationalRestrictionId
+                && signature.SigneeRole == "Originator");
+
+        public Signature SignDutyOperationsManager(Guid operationalRestrictionId, Guid signerUserId) =>
+            CreateSignature(operationalRestrictionId, signerUserId, "DutyOperationsManager");
+
+        public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId) =>
+            CreateSignature(operationalRestrictionId, signerUserId, "ControlroomSupervisor");
+
+        public bool HasRole(Guid userId, string roleName) => false;
+
+        public List<Guid> GetAtWorkAndOffWorkUserIds() => new();
+
+        public void DiscardUnpersistedSignature(Signature signature) => _signatures.Remove(signature);
+
+        private Signature CreateSignature(Guid restrictionId, Guid signerId, string role)
+        {
+            var signature = new Signature
+            {
+                Id = Guid.NewGuid(),
+                RequiresSignatureId = Guid.NewGuid(),
+                OperationalRestrictionId = restrictionId,
+                SigneeId = signerId,
+                RestrictionVersion = 0,
+                SigneeRole = role,
+                SignedAt = DateTime.UtcNow
+            };
+            _signatures.Add(signature);
+            return signature;
+        }
+
+        public Signature SignCancellation(Guid operationalRestrictionId, Guid signerUserId, string? requiredRole)
+        {
+            throw new NotImplementedException();
+        }
     }
 
     private static Task<OperationalRestrictionDto> CreateDraftAsync(
@@ -61,16 +111,33 @@ public class OperationalRestrictionServiceTests
 
         var creator = Guid.NewGuid();
         var created = await CreateDraftAsync(service, creator);
+        var originalSignature = new Signature
+        {
+            Id = Guid.NewGuid(),
+            RequiresSignatureId = Guid.NewGuid(),
+            OperationalRestrictionId = created.Id,
+            SigneeId = creator,
+            RestrictionVersion = 0,
+            SigneeRole = "Originator",
+            SignedAt = DateTime.UtcNow
+        };
+        repo.Restrictions.Single(r => r.RestrictionId == created.Id)
+            .SignatureSheet.Add(originalSignature);
 
         // Act
-        var editor = Guid.NewGuid();
-        await service.EditRestrictionAsync(
+        var startDate = DateTime.UtcNow.AddDays(1);
+        var endDate = DateTime.UtcNow.AddDays(2);
+        var updated = await service.EditRestrictionAsync(
             created.Id,
-            new OperationalRestrictionDto
-            {
-                CreatedBy = editor,
-                RestrictionDescription = "Maintenance work (updated)"
-            });
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                Reference: "REF-2026-001",
+                StartDate: startDate,
+                EndDate: endDate,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator);
 
         // Assert
         Assert.Equal(2, repo.Restrictions.Count);
@@ -86,10 +153,96 @@ public class OperationalRestrictionServiceTests
             r => r.RestrictionId != created.Id);
         Assert.Equal(created.Id, clone.OriginalOperationalRestrictionId);
         Assert.Equal(1, clone.Version);
+        Assert.Equal("Updated title", clone.Title);
+        Assert.Equal("REF-2026-001", clone.Reference);
+        Assert.Equal("Situation updated", clone.SituationDescription);
         Assert.Equal("Maintenance work (updated)", clone.RestrictionDescription);
-        Assert.Equal(editor, clone.CreatedBy);
+        Assert.Equal("Cancellation updated", clone.CancellationDescription);
+        Assert.Equal(startDate, clone.StartDate);
+        Assert.Equal(endDate, clone.EndDate);
+        Assert.Equal(creator, clone.CreatedBy);
+        Assert.Equal(RestrictionState.Draft, clone.State);
+        Assert.Empty(clone.SignatureSheet);
+        Assert.Contains(originalSignature, original.SignatureSheet);
+
+        Assert.Equal(clone.RestrictionId, updated.Id);
+        Assert.Equal("Updated title", updated.Title);
 
         Assert.False(repo.UpdateWasCalled);
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsWhenActorIsNotOriginator()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<NotOriginatorException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            Guid.NewGuid()));
+
+        Assert.Single(repo.Restrictions);
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsWhenRestrictionIsNotDraft()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+        await service.SubmitForApprovalAsync(created.Id, creator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationalRestrictionNotSignableException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator));
+    }
+
+    [Fact]
+    public async Task EditRestrictionThrowsOnInvalidPeriod()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var creator = Guid.NewGuid();
+        var created = await CreateDraftAsync(service, creator);
+
+        var startDate = DateTime.UtcNow.AddDays(2);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<InvalidRestrictionPeriodException>(() => service.EditRestrictionAsync(
+            created.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: startDate,
+                EndDate: startDate.AddHours(-1),
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            creator));
+
+        Assert.Single(repo.Restrictions);
     }
 
     [Fact]
@@ -101,6 +254,18 @@ public class OperationalRestrictionServiceTests
 
         var creator = Guid.NewGuid();
         var created = await CreateDraftAsync(service, creator);
+        var originalSignature = new Signature
+        {
+            Id = Guid.NewGuid(),
+            RequiresSignatureId = Guid.NewGuid(),
+            OperationalRestrictionId = created.Id,
+            SigneeId = creator,
+            RestrictionVersion = 0,
+            SigneeRole = "Originator",
+            SignedAt = DateTime.UtcNow
+        };
+        repo.Restrictions.Single(r => r.RestrictionId == created.Id)
+            .SignatureSheet.Add(originalSignature);
 
         // Act
         var submitted = await service.SubmitForApprovalAsync(
@@ -121,6 +286,9 @@ public class OperationalRestrictionServiceTests
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, submitted.State);
         Assert.Equal(1, repo.Restrictions.Single(
             r => r.RestrictionId == submitted.Id).Version);
+        Assert.Contains(
+            repo.Restrictions.Single(r => r.RestrictionId == submitted.Id).SignatureSheet,
+            signature => signature.RestrictionVersion == 0);
 
         Assert.False(repo.UpdateWasCalled);
     }
@@ -143,8 +311,7 @@ public class OperationalRestrictionServiceTests
         var resubmittedDraft = await service.ResubmitRestrictionAsync(returned.Id, originator);
         var submittedAgain = await service.SubmitForApprovalAsync(resubmittedDraft.Id, originator);
         var approved = await service.ApproveRestrictionAsync(submittedAgain.Id, dutyOperationsManager);
-        var pendingSupervisor = await service.SubmitForControlRoomSupervisorApprovalAsync(approved.Id, dutyOperationsManager);
-        var active = await service.ActivateRestrictionAsync(pendingSupervisor.Id, controlRoomSupervisor);
+        var active = await service.ActivateRestrictionAsync(approved.Id, controlRoomSupervisor);
 
         // Assert
         Assert.Equal(RestrictionState.Draft, draft.State);
@@ -152,8 +319,7 @@ public class OperationalRestrictionServiceTests
         Assert.Equal(RestrictionState.ReturnedForChanges, returned.State);
         Assert.Equal(RestrictionState.Draft, resubmittedDraft.State);
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, submittedAgain.State);
-        Assert.Equal(RestrictionState.Approved, approved.State);
-        Assert.Equal(RestrictionState.PendingControlRoomSupervisorApproval, pendingSupervisor.State);
+        Assert.Equal(RestrictionState.PendingControlRoomSupervisorApproval, approved.State);
         Assert.Equal(RestrictionState.Active, active.State);
 
         Assert.Equal(7, repo.Restrictions.Single(
@@ -249,6 +415,130 @@ public class OperationalRestrictionServiceTests
     }
 
     [Fact]
+    public async Task EditRestrictionOnReturnedForChangesKeepsStateAndReviewComment()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var originator = Guid.NewGuid();
+        var reviewer = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+        var returned = await service.ReturnForChangesAsync(submitted.Id, reviewer, "Add track section");
+
+        // Act
+        var updated = await service.EditRestrictionAsync(
+            returned.Id,
+            new UpdateRestrictionRequest(
+                Title: "Updated title",
+                StartDate: DateTime.UtcNow,
+                SituationDescription: "Situation updated",
+                RestrictionDescription: "Maintenance work (updated)",
+                CancellationDescription: "Cancellation updated"),
+            originator);
+
+        // Assert: the new version stays ReturnedForChanges with the comment,
+        // and can still be signed straight back into the approval queue.
+        Assert.Equal(RestrictionState.ReturnedForChanges, updated.State);
+        Assert.Equal(reviewer, updated.ReviewerId);
+        Assert.Equal("Add track section", updated.ReviewDescription);
+        Assert.Equal("Updated title", updated.Title);
+
+        await service.SignOriginatorAndAdvanceToPendingApprovalAsync(updated.Id, originator);
+
+        var latest = await service.GetByIdAsync(returned.Id);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, latest.State);
+    }
+
+    [Fact]
+    public async Task SignOriginatorFromReturnedForChangesResubmitsForApproval()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var events = new FakeRestrictionTransitionEventRepository();
+        var service = CreateService(repo, events);
+
+        var originator = Guid.NewGuid();
+        var reviewer = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+        var returned = await service.ReturnForChangesAsync(submitted.Id, reviewer, "Add track section");
+
+        // Act
+        var signature = await service.SignOriginatorAndAdvanceToPendingApprovalAsync(returned.Id, originator);
+
+        // Assert
+        Assert.Equal(originator, signature.SigneeId);
+
+        var latest = await service.GetByIdAsync(returned.Id);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, latest.State);
+        Assert.Contains(latest.Signatures, s => s.SigneeId == originator);
+
+        var resubmitEvent = events.Events[^1];
+        Assert.Equal(RestrictionAction.ResubmitForApproval, resubmitEvent.Action);
+        Assert.Equal(RestrictionState.ReturnedForChanges, resubmitEvent.FromState);
+        Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, resubmitEvent.ToState);
+        Assert.Equal(originator, resubmitEvent.ActorId);
+    }
+
+    [Fact]
+    public async Task SignOriginatorFromPendingStateIsRefused()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var originator = Guid.NewGuid();
+        var draft = await CreateDraftAsync(service, originator);
+        var submitted = await service.SubmitForApprovalAsync(draft.Id, originator);
+
+        // Act & Assert
+        await Assert.ThrowsAsync<OperationalRestrictionNotSignableException>(
+            () => service.SignOriginatorAndAdvanceToPendingApprovalAsync(submitted.Id, originator));
+
+        Assert.Equal(2, repo.Restrictions.Count);
+    }
+
+    [Fact]
+    public async Task HistoryEntriesIncludeActorNameWhenUserRepositoryIsAvailable()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(
+            repo,
+            userRepository: new UserRepository(TestDatabase.CreateSeededContext()));
+
+        var created = await CreateDraftAsync(service, DbSeeder.OliviaId);
+
+        // Act
+        var loaded = await service.GetByIdAsync(created.Id);
+
+        // Assert
+        var entry = Assert.Single(loaded.History);
+        Assert.Equal(DbSeeder.OliviaId, entry.ActorId);
+        Assert.Equal("Olivia Originator", entry.ActorName);
+    }
+
+    [Fact]
+    public async Task HistoryEntriesFallBackToActorIdWhenNoUserRepository()
+    {
+        // Arrange
+        var repo = new FakeOperationalRestrictionRepository();
+        var service = CreateService(repo);
+
+        var created = await CreateDraftAsync(service, DbSeeder.OliviaId);
+
+        // Act
+        var loaded = await service.GetByIdAsync(created.Id);
+
+        // Assert
+        var entry = Assert.Single(loaded.History);
+        Assert.Equal(DbSeeder.OliviaId, entry.ActorId);
+        Assert.Null(entry.ActorName);
+    }
+
+    [Fact]
     public async Task EveryTransitionEmitsAuditEventWithActorAndStates()
     {
         // Arrange
@@ -265,7 +555,7 @@ public class OperationalRestrictionServiceTests
         var approved = await service.ApproveRestrictionAsync(submitted.Id, dutyOperationsManager);
 
         // Assert
-        Assert.Equal(3, events.Events.Count);
+        Assert.Equal(4, events.Events.Count);
         Assert.All(events.Events, e => Assert.Equal(draft.Id, e.OriginalRestrictionId));
 
         var created = events.Events[0];
@@ -287,7 +577,13 @@ public class OperationalRestrictionServiceTests
         Assert.Equal(RestrictionState.PendingDutyOperationsManagerApproval, approvedEvent.FromState);
         Assert.Equal(RestrictionState.Approved, approvedEvent.ToState);
         Assert.Equal(dutyOperationsManager, approvedEvent.ActorId);
-        Assert.Equal(approved.Id, approvedEvent.RestrictionVersionId);
+
+        var pendingImplementationEvent = events.Events[3];
+        Assert.Equal(RestrictionAction.PendingControlRoomSupervisorApproval, pendingImplementationEvent.Action);
+        Assert.Equal(RestrictionState.Approved, pendingImplementationEvent.FromState);
+        Assert.Equal(RestrictionState.PendingControlRoomSupervisorApproval, pendingImplementationEvent.ToState);
+        Assert.Equal(dutyOperationsManager, pendingImplementationEvent.ActorId);
+        Assert.Equal(approved.Id, pendingImplementationEvent.RestrictionVersionId);
     }
 
     [Fact]

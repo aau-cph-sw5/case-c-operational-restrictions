@@ -4,6 +4,7 @@
 import type { LoginRequest } from "../types/loginRequest";
 import type { LoginResponse } from "../types/loginResponse";
 import type { UserDto } from "../types/userDto";
+import { getStoredToken } from "./tokenStorage";
 
 export async function login(request: LoginRequest): Promise<LoginResponse> {
   const response = await fetch("/api/auth/login", {
@@ -13,7 +14,7 @@ export async function login(request: LoginRequest): Promise<LoginResponse> {
   });
 
   if (!response.ok) {
-    throw new Error("Invalid email or password.");
+    throw new Error("Forkert e-mail eller adgangskode.");
   }
 
   return response.json();
@@ -28,8 +29,20 @@ export async function getCurrentUser(token: string): Promise<UserDto> {
   );
 
   if (!response.ok) {
-    throw new Error("Session is invalid or expired.");
+    throw new Error("Sessionen er ugyldig eller udløbet.");
   }
 
   return response.json();
+}
+
+export function getAuthHeaders(): HeadersInit {
+  const token = getStoredToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export async function getCurrentUserId(): Promise<string | null> {
+  const token = getStoredToken();
+  if (!token) return null;
+  const user = await getCurrentUser(token);
+  return user?.id ?? null;
 }
