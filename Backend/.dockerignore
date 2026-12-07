@@ -1,4 +1,10 @@
 bin/
 obj/
+.git/
+.vs/
 *.user
 *.suo
+*.log
+Backend.http
+Dockerfile
+.dockerignore
