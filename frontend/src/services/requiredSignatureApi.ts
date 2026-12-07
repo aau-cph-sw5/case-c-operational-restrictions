@@ -77,11 +77,13 @@ async function ensureSuccess(response: Response): Promise<void> {
   if (!response.ok) throw createApiError(response.status);
 }
 
-export async function getMyPendingRequiredSignatures(): Promise<
-  RequiredSignatureDto[]
-> {
+export async function getMyPendingRequiredSignatures(
+  signal?: AbortSignal,
+): Promise<RequiredSignatureDto[]> {
   const response = await fetch("/api/signature/required/me", {
     headers: getAuthHeaders(),
+    cache: "no-store",
+    signal,
   });
   await ensureSuccess(response);
   return response.json();

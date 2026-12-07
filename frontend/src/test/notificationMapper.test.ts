@@ -27,6 +27,7 @@ describe("notificationMapper", () => {
 
     const result = toNotificationViewModel(
       makeDto({
+        operationalRestrictionId: "restriction-1",
         type: "SignatureRequired",
         requiresAction: true,
       }),
@@ -34,6 +35,7 @@ describe("notificationMapper", () => {
 
     expect(result).toEqual({
       id: "id-1",
+      operationalRestrictionId: "restriction-1",
       category: "DRIFTSRESTRIKTION",
       title: "Info",
       message: "Message",

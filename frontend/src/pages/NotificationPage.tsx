@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   NotificationCard,
   type Notification,
@@ -15,6 +16,7 @@ import {
 import { toNotificationViewModel } from "../services/notificationMapper";
 
 export function NotificationPage() {
+  const navigate = useNavigate();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,10 +92,9 @@ export function NotificationPage() {
   }
 
   function handleSign(notification: Notification) {
-    window.alert(
-      `Driftsrestriktion ${notification.id} er valgt til signering. ` +
-        "Den rigtige signeringsfunktion er endnu ikke tilsluttet.",
-    );
+    if (!notification.operationalRestrictionId) return;
+    setSelectedNotification(null);
+    navigate(`/restrictions/${notification.operationalRestrictionId}`);
   }
 
   return (

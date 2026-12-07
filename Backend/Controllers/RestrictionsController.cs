@@ -344,7 +344,7 @@ public class RestrictionsController : ApiControllerBase
         try
         {
             var signature =
-                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(id, CurrentUserId);
+                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(restriction.Id, CurrentUserId);
             return Ok(SignatureDto.FromDalEntity(signature));
         }
         catch (OperationalRestrictionNotFoundException exception)
