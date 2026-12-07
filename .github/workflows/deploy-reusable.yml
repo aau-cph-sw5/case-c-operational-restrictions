@@ -8,14 +8,33 @@ on:
       target_dir:
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - staging
+          - main
+      target_dir:
+        description: "Target directory on server (defaults to /opt/stacks/<environment>)"
+        required: false
+        type: string
+        default: ""
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TARGET_DIR: ${{ inputs.target_dir || format('/opt/stacks/{0}', inputs.environment) }}
     steps:
       - name: Checkout repository code
         uses: actions/checkout@v4
 
-      # 1. Copy the necessary files to the server
+      # 1. Copy only the files needed for building and running the stack
       - name: Copy files
         uses: appleboy/scp-action@v1
         with:
@@ -23,33 +42,40 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           fingerprint: ${{ secrets.SERVER_FINGERPRINT }}
+          command_timeout: 25m
 
-          # Files/folders that we copy
-          source: "."
+          # Files/folders that we copy (excludes .git, tests, docs, and static assets not used by Docker builds)
+          source: "docker-compose.yml,docker-compose.prod.yml,.dockerignore,package.json,pnpm-lock.yaml,pnpm-workspace.yaml,Backend,frontend,db"
 
           # Folder on the server where everything is placed
-          target: ${{ inputs.target_dir }}
+          target: ${{ env.TARGET_DIR }}
 
       # 2. Build and start the containers on the server
       - name: Deploy on server
         uses: appleboy/ssh-action@v1.2.0
+        timeout-minutes: 25
         env:
           DOMAIN: ${{ secrets.DOMAIN }}
           JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          TARGET_DIR: ${{ env.TARGET_DIR }}
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           fingerprint: ${{ secrets.SERVER_FINGERPRINT }}
-          envs: DOMAIN,JWT_SIGNING_KEY,POSTGRES_PASSWORD
+          command_timeout: 25m
+          envs: DOMAIN,JWT_SIGNING_KEY,POSTGRES_PASSWORD,TARGET_DIR
           script: |
-            cd ${{ inputs.target_dir }}
+            set -e
+            cd "${TARGET_DIR}"
 
             export BRANCH_NAME="${{ inputs.environment }}"
             export JWT_SIGNING_KEY="${JWT_SIGNING_KEY}"
             export DOMAIN="${DOMAIN}"
             export POSTGRES_PASSWORD="${POSTGRES_PASSWORD}"
+            export DOCKER_BUILDKIT=1
+            export COMPOSE_DOCKER_CLI_BUILD=1
 
             if [ "${{ inputs.environment }}" = "dev" ]; then
               export ASPNETCORE_ENVIRONMENT="Development"
@@ -57,15 +83,11 @@ jobs:
               export ASPNETCORE_ENVIRONMENT="Production"
             fi
 
-            echo "Building and starting containers for ${{ inputs.environment }}..."
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml down --remove-orphans || true
-            # --- SEQUENTIAL BUILD START ---
-            echo "Building backend..."
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml build backend
-            echo "Building frontend..."
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml build frontend
-            # --- SEQUENTIAL BUILD END ---
-            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+            echo "Building backend and frontend in parallel for ${{ inputs.environment }}..."
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml build --parallel backend frontend
+
+            echo "Starting updated containers for ${{ inputs.environment }}..."
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
 
             docker image prune -f
             echo "${{ inputs.environment }} deployment finished!"
