@@ -4,9 +4,13 @@ using System.Runtime.CompilerServices;
 using Backend.Authorization;
 using Backend.Data;
 using Backend.Exceptions;
+using Backend.Models.DTOs;
 using Backend.Models.Entities;
 using Backend.Models.Enums;
 using Backend.Services;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Backend.Tests;
 
@@ -371,5 +375,116 @@ public class SignatureServiceTests
 
         Assert.Equal(required.Count, result.Count);
         Assert.All(result, status => Assert.Equal("PendingSignature", status.Status));
+    }
+
+    [Fact]
+    public async Task GetPendingRequiredSignaturesRecoversIdempotentlyFromConcurrentInsertRace()
+    {
+        var dbName = Guid.NewGuid().ToString();
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+
+        await using var setupContext = new AppDbContext(options);
+        await DbSeeder.SeedAsync(setupContext);
+
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 1,
+            Title = "Race condition restriction",
+            StartDate = DateTime.UtcNow.AddMinutes(-5),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        setupContext.OperationalRestrictions.Add(restriction);
+        await setupContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        Guid? winningRequiredId = null;
+        await using var racingContext = new ConcurrentInsertSimulatingDbContext(
+            options,
+            async ct =>
+            {
+                await using var peerContext = new AppDbContext(options);
+                var peerRow = new RequiresSignature
+                {
+                    Id = Guid.NewGuid(),
+                    OperationalRestrictionId = restriction.RestrictionId,
+                    SigneeId = DbSeeder.OscarId,
+                    CreatedAt = DateTime.UtcNow,
+                    RequiresSignatureStatus = RequiresSignatureStatus.PendingSignature
+                };
+                winningRequiredId = peerRow.Id;
+                peerContext.RequiresSignatures.Add(peerRow);
+                await peerContext.SaveChangesAsync(ct);
+            });
+
+        var service = new SignatureService(racingContext);
+        var pending = await service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+
+        var matched = Assert.Single(pending, item => item.RestrictionId == restriction.RestrictionId);
+        Assert.Equal(winningRequiredId, matched.RequiresSignatureId);
+    }
+
+    [Fact]
+    public async Task SignRequiredSignaturePublishesSignedRestrictionEvent()
+    {
+        var broadcaster = new RecordingEventBroadcaster();
+        var service = new SignatureService(_appDbContext, broadcaster);
+
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 1,
+            Title = "Active restriction for SSE test",
+            StartDate = DateTime.UtcNow.AddMinutes(-5),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        await _appDbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var pending = await service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+        var required = Assert.Single(pending, item => item.RestrictionId == restriction.RestrictionId);
+
+        await service.GetRequiredRestrictionForReviewAsync(required.RequiresSignatureId, DbSeeder.OscarId);
+        var signature = await service.SignRequiredSignatureAsync(required.RequiresSignatureId, DbSeeder.OscarId);
+
+        var published = Assert.Single(broadcaster.Events);
+        Assert.Equal("signed", published.EventType);
+        Assert.Equal(restriction.RestrictionId, published.RestrictionId);
+        Assert.Equal(signature.SignedAt, published.OccurredAt);
+    }
+
+    private sealed class RecordingEventBroadcaster : IRestrictionEventBroadcaster
+    {
+        public List<RestrictionEventDto> Events { get; } = [];
+
+        public void Publish(RestrictionEventDto restrictionEvent) => Events.Add(restrictionEvent);
+
+        public IAsyncEnumerable<RestrictionEventDto> SubscribeAsync(CancellationToken cancellationToken) =>
+            AsyncEnumerable.Empty<RestrictionEventDto>();
+    }
+
+    private sealed class ConcurrentInsertSimulatingDbContext(
+        DbContextOptions<AppDbContext> options,
+        Func<CancellationToken, Task> simulateConcurrentInsert) : AppDbContext(options)
+    {
+        private bool _simulated;
+
+        public override async Task<int> SaveChangesAsync(
+            bool acceptAllChangesOnSuccess,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_simulated && ChangeTracker.Entries<RequiresSignature>().Any(e => e.State == EntityState.Added))
+            {
+                _simulated = true;
+                await simulateConcurrentInsert(cancellationToken);
+                throw new DbUpdateException("Simulated unique constraint violation on RequiresSignatures.");
+            }
+
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
     }
 }

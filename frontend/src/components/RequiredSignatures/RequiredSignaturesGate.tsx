@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { BackButton } from "@/components/common/BackButton";
 import { ErrorAlert } from "@/components/common/ErrorAlert";
@@ -11,6 +11,7 @@ import {
   overrideRequiredSignatures,
   signRequiredSignature,
 } from "@/services/requiredSignatureApi";
+import { subscribeToRestrictionEvents } from "@/services/restrictionEventsApi";
 import type { RestrictionDto } from "@/types/restrictionDto";
 import type { RequiredSignatureDto } from "@/types/requiredSignature";
 
@@ -32,26 +33,77 @@ export function RequiredSignaturesGate({
   const [overrideReason, setOverrideReason] = useState("");
   const [overrideSubmitting, setOverrideSubmitting] = useState(false);
   const [overrideError, setOverrideError] = useState<string | null>(null);
-  const [bypassed, setBypassed] = useState(false);
+  const [bypassedRestrictionIds, setBypassedRestrictionIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const fetchControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
 
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const reload = useCallback(async (options?: { background?: boolean }) => {
+    const background = options?.background ?? false;
+    fetchControllerRef.current?.abort();
+    const controller = new AbortController();
+    fetchControllerRef.current = controller;
+    const requestId = ++requestIdRef.current;
+
+    if (!background) {
+      setLoading(true);
+      setError(null);
+    }
+
     try {
-      setRequiredSignatures(await getMyPendingRequiredSignatures());
+      const pending = await getMyPendingRequiredSignatures(controller.signal);
+      if (controller.signal.aborted || requestId !== requestIdRef.current) {
+        return;
+      }
+      setRequiredSignatures(pending);
+      setError(null);
     } catch {
-      setError("Dine påkrævede underskrifter kunne ikke hentes. Prøv igen.");
+      if (controller.signal.aborted || requestId !== requestIdRef.current) {
+        return;
+      }
+      if (!background) {
+        setError("Dine påkrævede underskrifter kunne ikke hentes. Prøv igen.");
+      }
     } finally {
-      setLoading(false);
+      if (
+        !controller.signal.aborted &&
+        requestId === requestIdRef.current &&
+        !background
+      ) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void reload();
+    void reload({ background: false });
+
+    const unsubscribe = subscribeToRestrictionEvents(
+      (event) => {
+        if (event.eventType === "updated") {
+          void reload({ background: true });
+        }
+      },
+      {
+        onReconnect: () => {
+          void reload({ background: true });
+        },
+      },
+    );
+
+    return () => {
+      unsubscribe();
+      fetchControllerRef.current?.abort();
+    };
   }, [reload]);
 
+  const visibleRequiredSignatures = requiredSignatures.filter(
+    (item) => !bypassedRestrictionIds.has(item.restrictionId),
+  );
+
   const blocked =
-    !bypassed && (loading || error !== null || requiredSignatures.length > 0);
+    loading || error !== null || visibleRequiredSignatures.length > 0;
 
   async function handleOpen(item: RequiredSignatureDto) {
     setSelected(item);
@@ -91,8 +143,15 @@ export function RequiredSignaturesGate({
     setOverrideError(null);
     try {
       await overrideRequiredSignatures(reason);
-      setBypassed(true);
+      setBypassedRestrictionIds((prev) => {
+        const next = new Set(prev);
+        for (const item of requiredSignatures) {
+          next.add(item.restrictionId);
+        }
+        return next;
+      });
       setOverrideMode(false);
+      setOverrideReason("");
     } catch {
       setOverrideError("Nødforløbet kunne ikke registreres. Prøv igen.");
     } finally {
@@ -223,7 +282,7 @@ export function RequiredSignaturesGate({
                   </p>
                   {!loading && !error && (
                     <p className="font-bold text-orange-700">
-                      {requiredSignatures.length} tilbage
+                      {visibleRequiredSignatures.length} tilbage
                     </p>
                   )}
                 </header>
@@ -235,7 +294,7 @@ export function RequiredSignaturesGate({
                       aria-label="Restriktioner, der kræver underskrift"
                       className="space-y-2"
                     >
-                      {requiredSignatures.map((item) => (
+                      {visibleRequiredSignatures.map((item) => (
                         <li key={item.requiresSignatureId}>
                           <button
                             type="button"

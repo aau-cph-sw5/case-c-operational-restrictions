@@ -62,15 +62,17 @@ export function NotificationDetails({
           </p>
         )}
 
-        {notification.required && onSign && (
-          <button
-            type="button"
-            onClick={() => onSign(notification)}
-            className="mt-2.5 cursor-pointer rounded-full bg-[#2563EB] px-3.5 py-2 text-[15px] font-semibold text-white"
-          >
-            Underskriv nu
-          </button>
-        )}
+        {notification.required &&
+          notification.operationalRestrictionId &&
+          onSign && (
+            <button
+              type="button"
+              onClick={() => onSign(notification)}
+              className="mt-2.5 cursor-pointer rounded-full bg-[#2563EB] px-3.5 py-2 text-[15px] font-semibold text-white"
+            >
+              {notification.action ?? "Underskriv nu"}
+            </button>
+          )}
       </section>
     </div>
   );

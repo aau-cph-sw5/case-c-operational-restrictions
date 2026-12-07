@@ -3,6 +3,7 @@ import { NotificationStatus } from "../NotificationStatus";
 
 export interface Notification {
   id: string;
+  operationalRestrictionId: string | null;
   category: string;
   title: string;
   message: string;

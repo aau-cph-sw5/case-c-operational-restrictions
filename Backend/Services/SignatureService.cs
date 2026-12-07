@@ -21,6 +21,60 @@ public class SignatureService(
     //Midlertidigt mens der ikke er database
     private static readonly List<Signature> _signatures = [];
 
+    private Task<List<RequiresSignature>> LoadUserRequirementsAsync(Guid userId)
+    {
+        return _appDbContext.RequiresSignatures
+            .Include(required => required.OperationalRestriction)
+            .Where(required => required.SigneeId == userId)
+            .ToListAsync();
+    }
+
+    private (bool Changed, List<RequiresSignature> NewlyAdded) SyncUserRequirements(
+        Guid userId,
+        DateTime now,
+        List<OperationalRestriction> latestRestrictions,
+        HashSet<Guid> latestIds,
+        HashSet<Guid> latestOriginalIds,
+        List<RequiresSignature> userRequirements)
+    {
+        var changed = false;
+        foreach (var oldPending in userRequirements.Where(required =>
+                     required.RequiresSignatureStatus == RequiresSignatureStatus.PendingSignature
+                     && required.OperationalRestriction != null
+                     && latestOriginalIds.Contains(
+                         required.OperationalRestriction.OriginalOperationalRestrictionId
+                         ?? required.OperationalRestrictionId)
+                     && !latestIds.Contains(required.OperationalRestrictionId)))
+        {
+            oldPending.RequiresSignatureStatus = RequiresSignatureStatus.Invalid;
+            changed = true;
+        }
+
+        var newlyAdded = new List<RequiresSignature>();
+        foreach (var restriction in latestRestrictions)
+        {
+            var existing = userRequirements.FirstOrDefault(required =>
+                required.OperationalRestrictionId == restriction.RestrictionId);
+            if (existing != null)
+                continue;
+
+            var requiredSignature = new RequiresSignature
+            {
+                Id = Guid.NewGuid(),
+                OperationalRestrictionId = restriction.RestrictionId,
+                SigneeId = userId,
+                CreatedAt = now,
+                RequiresSignatureStatus = RequiresSignatureStatus.PendingSignature
+            };
+            _appDbContext.RequiresSignatures.Add(requiredSignature);
+            userRequirements.Add(requiredSignature);
+            newlyAdded.Add(requiredSignature);
+            changed = true;
+        }
+
+        return (changed, newlyAdded);
+    }
+
     private Task<bool> IsOperatorAsync(Guid userId)
     {
         return _appDbContext.UserRoleAssignments
@@ -56,46 +110,32 @@ public class SignatureService(
                 restriction.OriginalOperationalRestrictionId ?? restriction.RestrictionId)
             .ToHashSet();
 
-        var userRequirements = await _appDbContext.RequiresSignatures
-            .Include(required => required.OperationalRestriction)
-            .Where(required => required.SigneeId == userId)
-            .ToListAsync();
-
-        var changed = false;
-        foreach (var oldPending in userRequirements.Where(required =>
-                     required.RequiresSignatureStatus == RequiresSignatureStatus.PendingSignature
-                     && required.OperationalRestriction != null
-                     && latestOriginalIds.Contains(
-                         required.OperationalRestriction.OriginalOperationalRestrictionId
-                         ?? required.OperationalRestrictionId)
-                     && !latestIds.Contains(required.OperationalRestrictionId)))
-        {
-            oldPending.RequiresSignatureStatus = RequiresSignatureStatus.Invalid;
-            changed = true;
-        }
-
-        foreach (var restriction in latestRestrictions)
-        {
-            var existing = userRequirements.FirstOrDefault(required =>
-                required.OperationalRestrictionId == restriction.RestrictionId);
-            if (existing != null)
-                continue;
-
-            var requiredSignature = new RequiresSignature
-            {
-                Id = Guid.NewGuid(),
-                OperationalRestrictionId = restriction.RestrictionId,
-                SigneeId = userId,
-                CreatedAt = now,
-                RequiresSignatureStatus = RequiresSignatureStatus.PendingSignature
-            };
-            _appDbContext.RequiresSignatures.Add(requiredSignature);
-            userRequirements.Add(requiredSignature);
-            changed = true;
-        }
+        var userRequirements = await LoadUserRequirementsAsync(userId);
+        var (changed, newlyAdded) = SyncUserRequirements(
+            userId, now, latestRestrictions, latestIds, latestOriginalIds, userRequirements);
 
         if (changed)
-            await _appDbContext.SaveChangesAsync();
+        {
+            try
+            {
+                await _appDbContext.SaveChangesAsync();
+            }
+            catch (DbUpdateException) when (newlyAdded.Count > 0)
+            {
+                // A concurrent request for the same operator inserted one or more
+                // RequiresSignature rows first. Detach conflicting newly added entries,
+                // requery persisted rows, and save only any remaining changes.
+                foreach (var entry in newlyAdded)
+                    _appDbContext.Entry(entry).State = EntityState.Detached;
+
+                userRequirements = await LoadUserRequirementsAsync(userId);
+                var (retryChanged, _) = SyncUserRequirements(
+                    userId, now, latestRestrictions, latestIds, latestOriginalIds, userRequirements);
+
+                if (retryChanged)
+                    await _appDbContext.SaveChangesAsync();
+            }
+        }
 
         var currentRestrictionsById = latestRestrictions.ToDictionary(
             restriction => restriction.RestrictionId);
@@ -216,6 +256,12 @@ public class SignatureService(
             old.RequiresSignatureStatus = RequiresSignatureStatus.Invalid;
 
         await _appDbContext.SaveChangesAsync();
+
+        _eventBroadcaster?.Publish(new RestrictionEventDto(
+            "signed",
+            restriction.RestrictionId,
+            now));
+
         return signature;
     }
 
