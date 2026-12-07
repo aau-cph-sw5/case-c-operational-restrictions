@@ -256,6 +256,12 @@ public class SignatureService(
             old.RequiresSignatureStatus = RequiresSignatureStatus.Invalid;
 
         await _appDbContext.SaveChangesAsync();
+
+        _eventBroadcaster?.Publish(new RestrictionEventDto(
+            "signed",
+            restriction.RestrictionId,
+            now));
+
         return signature;
     }
 

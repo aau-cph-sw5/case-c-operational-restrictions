@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Backend.Authorization;
 using Backend.Data;
 using Backend.Exceptions;
+using Backend.Models.DTOs;
 using Backend.Models.Entities;
 using Backend.Models.Enums;
 using Backend.Services;
@@ -424,6 +425,46 @@ public class SignatureServiceTests
 
         var matched = Assert.Single(pending, item => item.RestrictionId == restriction.RestrictionId);
         Assert.Equal(winningRequiredId, matched.RequiresSignatureId);
+    }
+
+    [Fact]
+    public async Task SignRequiredSignaturePublishesSignedRestrictionEvent()
+    {
+        var broadcaster = new RecordingEventBroadcaster();
+        var service = new SignatureService(_appDbContext, broadcaster);
+
+        var restriction = new OperationalRestriction
+        {
+            RestrictionId = Guid.NewGuid(),
+            State = RestrictionState.Active,
+            Version = 1,
+            Title = "Active restriction for SSE test",
+            StartDate = DateTime.UtcNow.AddMinutes(-5),
+            EndDate = DateTime.UtcNow.AddHours(1)
+        };
+        _appDbContext.OperationalRestrictions.Add(restriction);
+        await _appDbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+
+        var pending = await service.GetPendingRequiredSignaturesAsync(DbSeeder.OscarId);
+        var required = Assert.Single(pending, item => item.RestrictionId == restriction.RestrictionId);
+
+        await service.GetRequiredRestrictionForReviewAsync(required.RequiresSignatureId, DbSeeder.OscarId);
+        var signature = await service.SignRequiredSignatureAsync(required.RequiresSignatureId, DbSeeder.OscarId);
+
+        var published = Assert.Single(broadcaster.Events);
+        Assert.Equal("signed", published.EventType);
+        Assert.Equal(restriction.RestrictionId, published.RestrictionId);
+        Assert.Equal(signature.SignedAt, published.OccurredAt);
+    }
+
+    private sealed class RecordingEventBroadcaster : IRestrictionEventBroadcaster
+    {
+        public List<RestrictionEventDto> Events { get; } = [];
+
+        public void Publish(RestrictionEventDto restrictionEvent) => Events.Add(restrictionEvent);
+
+        public IAsyncEnumerable<RestrictionEventDto> SubscribeAsync(CancellationToken cancellationToken) =>
+            AsyncEnumerable.Empty<RestrictionEventDto>();
     }
 
     private sealed class ConcurrentInsertSimulatingDbContext(
