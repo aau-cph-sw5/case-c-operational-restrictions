@@ -34,6 +34,9 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<OperationalRestriction>()
             .HasKey(r => r.RestrictionId);
 
+        // Looks up the signature of a signing attempt by its key without scanning the table.
+        modelBuilder.Entity<Signature>()
+            .HasIndex(s => new { s.AttemptKey, s.SigneeId });
         modelBuilder.Entity<CancellationAwarenessRecord>(entity =>
         {
             entity.HasKey(record => record.Id);

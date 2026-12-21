@@ -442,6 +442,12 @@ namespace Backend.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AttemptKey")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("DeviceClass")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("OperationalRestrictionId")
                         .HasColumnType("uuid");
 
@@ -461,7 +467,13 @@ namespace Backend.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("UserAgent")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("AttemptKey", "SigneeId");
 
                     b.HasIndex("OperationalRestrictionId");
 

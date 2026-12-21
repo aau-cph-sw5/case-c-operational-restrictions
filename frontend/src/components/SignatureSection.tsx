@@ -7,6 +7,20 @@ import { RestrictionInfoCard } from "./RestrictionInfoCard";
 import { Badge } from "./ui/badge";
 import { CheckCircle2, CircleX } from "lucide-react";
 
+// Device class is evidence about how the signature was made; Unknown is not shown.
+function deviceLabel(deviceClass: SignatureDto["deviceClass"]): string | null {
+  switch (deviceClass) {
+    case "Phone":
+      return t.deviceClassPhone;
+    case "Tablet":
+      return t.deviceClassTablet;
+    case "Desktop":
+      return t.deviceClassDesktop;
+    default:
+      return null;
+  }
+}
+
 interface SignatureSectionProps {
   signatures: SignatureDto[];
   // undefined = the status could not be fetched ("ukendt"); an empty array =
@@ -65,6 +79,17 @@ export function SignatureSection({
                     {formatLocalDash(signature.signedAt)}
                   </span>
                 </p>
+                {deviceLabel(signature.deviceClass) && (
+                  <p
+                    data-testid="signature-device"
+                    className="text-[20px] font-normal text-[#6B6B6B]"
+                  >
+                    {t.signedFromDevice}:{" "}
+                    <span className="text-black">
+                      {deviceLabel(signature.deviceClass)}
+                    </span>
+                  </p>
+                )}
               </RestrictionInfoCard>
             </li>
           ))}

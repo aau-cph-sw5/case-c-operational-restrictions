@@ -3,7 +3,6 @@ using System.Text.Json;
 using Backend.Authorization;
 using Backend.Exceptions;
 using Backend.Models.DTOs;
-using Backend.Models.Enums;
 using Backend.Models.Requests;
 using Backend.Services;
 
@@ -214,6 +213,11 @@ public class RestrictionsController : ApiControllerBase
     [RequiresPermission(Permissions.OperationalRestrictionSign)]
     public async Task<IActionResult> Sign(Guid id)
     {
+        if (!TryGetSigningContext(out var signingContext))
+        {
+            return InvalidAttemptKeyResult();
+        }
+
         OperationalRestrictionDto restriction;
         try
         {
@@ -230,7 +234,7 @@ public class RestrictionsController : ApiControllerBase
             return validationResult;
         }
 
-        return await SignRestrictionAsync(restriction.Id);
+        return await SignRestrictionAsync(restriction.Id, signingContext);
     }
 
     [HttpPost("{id:guid}/request-changes")]
@@ -264,10 +268,8 @@ public class RestrictionsController : ApiControllerBase
     }
 
     /// <summary>
-    /// Signs and approves a restriction that is pending duty operations manager
-    /// approval, then advances it to control room implementation approval.
-    /// The originator of a restriction can never approve it themselves, even if
-    /// their role grants the approval permission.
+    /// Approves a restriction that is pending duty operations manager approval.
+    /// The originator of a restriction can never approve it themselves, even if their role grants the approval permission.
     /// </summary>
     /// <response code="200">Returns the signed restriction awaiting implementation approval</response>
     /// <response code="403">The user has no role granting OperationalRestriction:Approve, or they created the restriction themselves</response>
@@ -321,6 +323,11 @@ public class RestrictionsController : ApiControllerBase
     [HttpPost("{id:guid}/sign-for-implementation")]
     public async Task<IActionResult> SignForImplementation(Guid id)
     {
+        if (!TryGetSigningContext(out var signingContext))
+        {
+            return InvalidAttemptKeyResult();
+        }
+
         OperationalRestrictionDto restriction;
         try
         {
@@ -332,19 +339,13 @@ public class RestrictionsController : ApiControllerBase
             return NotFound(new { error = exception.Message });
         }
 
-        if (restriction.State != RestrictionState.PendingControlRoomSupervisorApproval)
-        {
-            return Conflict(new
-            {
-                error =
-                    "Only restrictions awaiting control room supervisor approval can be signed for implementation."
-            });
-        }
-
+        // The service works on a specific version, so it gets the latest one, not the route id.
+        // It also checks the state and answers a retry of an attempt that already signed.
         try
         {
             var signature =
-                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(restriction.Id, CurrentUserId);
+                await _operationalRestrictionService.SignControlRoomSupervisorApprovalAsync(
+                    restriction.Id, CurrentUserId, signingContext, RequestCancellationToken);
             return Ok(SignatureDto.FromDalEntity(signature));
         }
         catch (OperationalRestrictionNotFoundException exception)
@@ -363,102 +364,7 @@ public class RestrictionsController : ApiControllerBase
         {
             return Conflict(new { error = exception.Message });
         }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-
-    }
-
-    /// <summary>
-    /// Step 1 of the cancellation chain: the originator signs an Active
-    /// restriction cancelled once its cause is resolved, moving it to
-    /// PendingCancellation. Only the originator check applies here, so every
-    /// role that can create a restriction can also start its cancellation.
-    /// </summary>
-    /// <response code="200">Returns the restriction now pending cancellation</response>
-    /// <response code="403">The authenticated user is not the restriction originator</response>
-    /// <response code="404">The operational restriction was not found</response>
-    /// <response code="409">The operational restriction is not Active</response>
-    [HttpPost("{id:guid}/cancel")]
-    public Task<IActionResult> StartCancellation(Guid id)
-    {
-        return RunCancellationStepAsync(
-            () => _operationalRestrictionService.StartCancellationAsync(id, CurrentUserId));
-    }
-
-    /// <summary>
-    /// Step 2 of the cancellation chain: the Duty Operations Manager confirms
-    /// the cause is resolved and signs, moving the restriction to CancellationApproved.
-    /// </summary>
-    /// <response code="200">Returns the restriction approved for cancellation</response>
-    /// <response code="403">The user is not a duty operations manager, is the originator, or lacks the cancel permission</response>
-    /// <response code="404">The operational restriction was not found</response>
-    /// <response code="409">The operational restriction is not pending cancellation</response>
-    [HttpPost("{id:guid}/cancel/approve")]
-    [RequiresPermission(Permissions.OperationalRestrictionCancel)]
-    public Task<IActionResult> ApproveCancellation(Guid id)
-    {
-        return RunCancellationStepAsync(
-            () => _operationalRestrictionService.ApproveCancellationAsync(id, CurrentUserId));
-    }
-
-    /// <summary>
-    /// Step 3 of the cancellation chain: the Control Room Supervisor signs to
-    /// take the restriction out of force.
-    /// </summary>
-    /// <response code="200">Returns the restriction that is now out of force</response>
-    /// <response code="403">The user is not a control room supervisor, or lacks the cancel permission</response>
-    /// <response code="404">The operational restriction was not found</response>
-    /// <response code="409">The operational restriction is not approved for cancellation</response>
-    [HttpPost("{id:guid}/cancel/sign")]
-    [RequiresPermission(Permissions.OperationalRestrictionCancel)]
-    public Task<IActionResult> SignCancellation(Guid id)
-    {
-        return RunCancellationStepAsync(
-            () => _operationalRestrictionService.ControlRoomCancellationAsync(id, CurrentUserId));
-    }
-
-    /// <summary>
-    /// Returns the implementation signer's cancellation awareness status.
-    /// </summary>
-    [HttpGet("{id:guid}/cancellation-awareness")]
-    [RequiresPermission(Permissions.OperationalRestrictionRead)]
-    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> GetCancellationAwareness(Guid id)
-    {
-        try
-        {
-            return Ok(await _operationalRestrictionService.GetCancellationAwarenessAsync(id, CurrentUserId));
-        }
-        catch (OperationalRestrictionNotFoundException exception)
-        {
-            return NotFound(new { error = exception.Message });
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-    }
-
-    /// <summary>
-    /// Records cancellation awareness from the Control Room Supervisor who implemented the restriction.
-    /// </summary>
-    [HttpPost("{id:guid}/cancellation-awareness/confirm")]
-    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> ConfirmCancellationAwareness(Guid id)
-    {
-        try
-        {
-            return Ok(await _operationalRestrictionService.ConfirmCancellationAwarenessAsync(id, CurrentUserId));
-        }
-        catch (OperationalRestrictionNotFoundException exception)
-        {
-            return NotFound(new { error = exception.Message });
-        }
-        catch (NotImplementationSignerException exception)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
-        }
-        catch (OperationalRestrictionNotSignableException exception)
+        catch (AttemptKeyReusedException exception)
         {
             return Conflict(new { error = exception.Message });
         }
@@ -466,83 +372,12 @@ public class RestrictionsController : ApiControllerBase
         {
             return Conflict(new { error = exception.Message });
         }
+
     }
 
-    /// <summary>
-    /// Records why the implementation signer's cancellation awareness cannot be obtained.
-    /// </summary>
-    [HttpPost("{id:guid}/cancellation-awareness/unobtainable")]
-    [RequiresPermission(Permissions.OperationalRestrictionCancel)]
-    public async Task<ActionResult<List<CancellationAwarenessStatusDto>>> RecordCancellationAwarenessUnobtainable(
-        Guid id,
-        RecordCancellationAwarenessOverrideRequest request)
-    {
-        if (string.IsNullOrWhiteSpace(request.Reason))
-        {
-            return BadRequest(new { error = "A reason is required to mark confirmation as unobtainable." });
-        }
-
-        try
-        {
-            return Ok(await _operationalRestrictionService.RecordCancellationAwarenessUnobtainableAsync(
-                id,
-                request.SignerId,
-                request.Reason,
-                CurrentUserId));
-        }
-        catch (OperationalRestrictionNotFoundException exception)
-        {
-            return NotFound(new { error = exception.Message });
-        }
-        catch (NotDutyOperationsManagerException exception)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
-        }
-        catch (NotImplementationSignerException exception)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
-        }
-        catch (OperationalRestrictionNotSignableException exception)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-        catch (InvalidOperationException exception)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-    }
-
-    private async Task<IActionResult> RunCancellationStepAsync(
-        Func<Task<OperationalRestrictionDto>> cancellationStep)
-    {
-        try
-        {
-            return Ok(await cancellationStep());
-        }
-        catch (OperationalRestrictionNotFoundException exception)
-        {
-            return NotFound(new { error = exception.Message });
-        }
-        catch (Exception exception) when (exception is NotOriginatorException
-                                              or SelfApprovalNotAllowedException
-                                              or NotDutyOperationsManagerException
-                                              or NotControlRoomSupervisorException)
-        {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = exception.Message });
-        }
-        catch (Exception exception) when (exception is CancellationAwarenessIncompleteException
-                                              or OperationalRestrictionNotSignableException
-                                              or InvalidOperationException)
-        {
-            return Conflict(new { error = exception.Message });
-        }
-        catch (Exception exception)
-        {
-            LogUnexpectedError(_logger, exception);
-            return StatusCode(StatusCodes.Status500InternalServerError);
-        }
-    }
-
+    // Checks who may sign and that the restriction is complete. Whether the restriction is still a draft,
+    // and whether this is a retry of an attempt that already signed it, is decided by the service while it
+    // holds the signing gate.
     private IActionResult? ValidateSigningRequirements(OperationalRestrictionDto restriction)
     {
         if (CurrentUserId == Guid.Empty || restriction.OriginatorUserId != CurrentUserId)
@@ -550,11 +385,6 @@ public class RestrictionsController : ApiControllerBase
             return StatusCode(
                 StatusCodes.Status403Forbidden,
                 new { error = "Only the restriction originator can provide the initial signature." });
-        }
-
-        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
-        {
-            return Conflict(new { error = "Only draft or returned-for-changes restrictions can be signed." });
         }
 
         if (IsMissingRequiredSignatureData(restriction))
@@ -571,12 +401,12 @@ public class RestrictionsController : ApiControllerBase
             || string.IsNullOrWhiteSpace(restriction.RestrictionDescription);
     }
 
-    private async Task<IActionResult> SignRestrictionAsync(Guid id)
+    private async Task<IActionResult> SignRestrictionAsync(Guid id, SigningContext signingContext)
     {
         try
         {
             var signature = await _operationalRestrictionService
-                .SignOriginatorAndAdvanceToPendingApprovalAsync(id, CurrentUserId);
+                .SignOriginatorAndAdvanceToPendingApprovalAsync(id, CurrentUserId, signingContext, RequestCancellationToken);
             return Ok(SignatureDto.FromDalEntity(signature));
         }
         catch (OperationalRestrictionNotFoundException exception)
@@ -588,6 +418,10 @@ public class RestrictionsController : ApiControllerBase
             return Conflict(new { error = exception.Message });
         }
         catch (RequiresSignatureNotSignableException exception)
+        {
+            return Conflict(new { error = exception.Message });
+        }
+        catch (AttemptKeyReusedException exception)
         {
             return Conflict(new { error = exception.Message });
         }

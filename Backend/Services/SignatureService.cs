@@ -4,6 +4,7 @@ using Backend.Exceptions;
 using Backend.Models.DTOs;
 using Backend.Models.Entities;
 using Backend.Models.Enums;
+using Backend.Models.Requests;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,77 @@ public class SignatureService(
     private static readonly List<RequiresSignature> _requiredSignatures = [];
     //Midlertidigt mens der ikke er database
     private static readonly List<Signature> _signatures = [];
+    // Guards check-and-add on the in-memory lists, so a double tap cannot create two signatures.
+    private static readonly Lock s_syncRoot = new();
+    // Held from the first write to the commit of a signing action, so a status lookup or a retry
+    // can only see a signature that is committed or has been discarded, never one in between.
+    private static readonly SemaphoreSlim s_signingGate = new(1, 1);
+
+    /// <summary>
+    /// Runs a signing action while holding the signing gate. The token only cancels the wait for
+    /// the gate: once the action has started it is not interrupted, so it commits or is undone.
+    /// </summary>
+    public async Task<T> RunExclusiveAsync<T>(
+        Func<Task<T>> signingAction, CancellationToken cancellationToken = default)
+    {
+        await s_signingGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await signingAction();
+        }
+        finally
+        {
+            s_signingGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Returns the committed signature of an attempt, or null if that attempt left none. Waits for
+    /// any signing action in flight first. Use it from outside a signing action, such as the
+    /// status endpoint.
+    /// </summary>
+    public async Task<Signature?> FindCommittedSignatureAsync(
+        Guid attemptKey, Guid signerUserId, CancellationToken cancellationToken = default)
+    {
+        await s_signingGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await FindSignatureAsync(attemptKey, signerUserId, cancellationToken);
+        }
+        finally
+        {
+            s_signingGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Looks up the signature of an attempt without taking the signing gate, so it must be called
+    /// from inside <see cref="RunExclusiveAsync{T}"/>. The in-memory list is checked first, then
+    /// the database, so the answer survives a restart for signatures stored with their restriction.
+    /// </summary>
+    public async Task<Signature?> FindSignatureAsync(
+        Guid attemptKey, Guid signerUserId, CancellationToken cancellationToken = default)
+    {
+        var inMemory = FindInMemory(attemptKey, signerUserId);
+        if (inMemory != null)
+            return inMemory;
+
+        return await _appDbContext.Set<Signature>()
+            .AsNoTracking()
+            .Where(signature => signature.AttemptKey == attemptKey && signature.SigneeId == signerUserId)
+            .OrderBy(signature => signature.SignedAt)
+            .ThenBy(signature => signature.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    private static Signature? FindInMemory(Guid attemptKey, Guid signerUserId)
+    {
+        lock (s_syncRoot)
+        {
+            return _signatures.FirstOrDefault(
+                signature => signature.AttemptKey == attemptKey && signature.SigneeId == signerUserId);
+        }
+    }
 
     private Task<List<RequiresSignature>> LoadUserRequirementsAsync(Guid userId)
     {
@@ -381,41 +453,71 @@ public class SignatureService(
     /// The signer must be the user the signature is required from, and the required
     /// signature must still be unsigned and not invalidated by a newer restriction version.
     /// </summary>
-    public Signature Sign(Guid requiresSignatureId, Guid signerUserId)
+    public Signature Sign(Guid requiresSignatureId, Guid signerUserId, SigningContext? signingContext = null)
     {
+        var context = signingContext ?? SigningContext.Unknown;
         var requiredSignature = GetRequiresSignatureById(requiresSignatureId);
 
         if (requiredSignature.SigneeId != signerUserId)
             throw new NotRequiredSignerException(signerUserId, requiresSignatureId);
 
-        if (requiredSignature.RequiresSignatureStatus != RequiresSignatureStatus.PendingSignature)
-            throw new RequiresSignatureNotSignableException(requiresSignatureId, requiredSignature.RequiresSignatureStatus.ToString());
+        // Role names are read before taking the lock.
+        var roleNames = string.Join(", ", GetRoleNames(signerUserId));
 
-        var signature = new Signature
+        lock (s_syncRoot)
         {
-            Id = Guid.NewGuid(),
-            RequiresSignatureId = requiredSignature.Id,
-            OperationalRestrictionId = requiredSignature.OperationalRestrictionId,
-            SigneeId = signerUserId,
-            RestrictionVersion = GetRestrictionVersion(requiredSignature.OperationalRestrictionId),
-            SigneeRole = string.Join(", ", GetRoleNames(signerUserId)),
-            SignedAt = DateTime.UtcNow
-        };
-        //Dette skal smides i databasen selvfølgelig uden de virtuelle fields
-        _signatures.Add(signature);
+            // A retry of an attempt that already committed gets the same signature back.
+            if (context.AttemptKey is { } attemptKey
+                && FindInMemory(attemptKey, signerUserId) is { } replayed)
+            {
+                // The key belongs to this signing action only if it signed this required signature.
+                if (replayed.RequiresSignatureId != requiredSignature.Id)
+                    throw new AttemptKeyReusedException(attemptKey);
 
-        //dette skal opdateres i databasen
-        requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
+                return replayed;
+            }
 
+            if (requiredSignature.RequiresSignatureStatus != RequiresSignatureStatus.PendingSignature)
+                throw new RequiresSignatureNotSignableException(requiresSignatureId, requiredSignature.RequiresSignatureStatus.ToString());
         _eventBroadcaster?.Publish(new RestrictionEventDto(
             "signed",
             requiredSignature.OperationalRestrictionId,
             DateTime.UtcNow));
 
-        return signature;
+            var signature = new Signature
+            {
+                Id = Guid.NewGuid(),
+                RequiresSignatureId = requiredSignature.Id,
+                OperationalRestrictionId = requiredSignature.OperationalRestrictionId,
+                SigneeId = signerUserId,
+                RestrictionVersion = GetRestrictionVersion(requiredSignature.OperationalRestrictionId),
+                SigneeRole = roleNames,
+                SignedAt = DateTime.UtcNow,
+                DeviceClass = context.DeviceClass,
+                UserAgent = context.UserAgent,
+                AttemptKey = context.AttemptKey
+            };
+            //Dette skal smides i databasen selvfølgelig uden de virtuelle fields
+            _signatures.Add(signature);
+
+            //dette skal opdateres i databasen
+            requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
+
+            return signature;
+        }
     }
 
-    public Signature SignOriginator(Guid operationalRestrictionId, Guid signerUserId)
+    public Signature SignOriginator(Guid operationalRestrictionId, Guid signerUserId, SigningContext? signingContext = null)
+    {
+        var context = signingContext ?? SigningContext.Unknown;
+
+        lock (s_syncRoot)
+        {
+            return SignOriginatorLocked(operationalRestrictionId, signerUserId, context);
+        }
+    }
+
+    private Signature SignOriginatorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
     {
         var existingSignature = _signatures.FirstOrDefault(signature =>
             signature.OperationalRestrictionId == operationalRestrictionId
@@ -446,7 +548,10 @@ public class SignatureService(
             SigneeId = signerUserId,
             RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SigneeRole = RoleNames.Originator,
-            SignedAt = DateTime.UtcNow
+            SignedAt = DateTime.UtcNow,
+            DeviceClass = context.DeviceClass,
+            UserAgent = context.UserAgent,
+            AttemptKey = context.AttemptKey
         };
         _signatures.Add(signature);
         requiredSignature.RequiresSignatureStatus = RequiresSignatureStatus.CompletedSignature;
@@ -506,13 +611,22 @@ public class SignatureService(
     /// Can only be signed once.
     /// </summary>
 
-    public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId)
+    public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId, SigningContext? signingContext = null)
     {
+        var context = signingContext ?? SigningContext.Unknown;
         var signer = _appDbContext.Users.SingleOrDefault(user => user.Id == signerUserId);
 
         if (signer == null || !GetRoleNames(signerUserId).Contains(RoleNames.ControlroomSupervisor))
             throw new NotControlRoomSupervisorException(signerUserId);
 
+        lock (s_syncRoot)
+        {
+            return SignControlRoomSupervisorLocked(operationalRestrictionId, signerUserId, context);
+        }
+    }
+
+    private Signature SignControlRoomSupervisorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
+    {
         var existingSignature = _signatures.FirstOrDefault(
             signature => signature.OperationalRestrictionId == operationalRestrictionId
                          && signature.SigneeRole == RoleNames.ControlroomSupervisor);
@@ -537,7 +651,10 @@ public class SignatureService(
             RestrictionVersion = GetRestrictionVersion(operationalRestrictionId),
             SigneeRole = RoleNames.ControlroomSupervisor,
             RequiresSignatureId = requiredSignature.Id,
-            SignedAt = DateTime.UtcNow
+            SignedAt = DateTime.UtcNow,
+            DeviceClass = context.DeviceClass,
+            UserAgent = context.UserAgent,
+            AttemptKey = context.AttemptKey
         };
         _signatures.Add(signature);
 

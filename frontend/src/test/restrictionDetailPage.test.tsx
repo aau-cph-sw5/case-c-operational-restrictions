@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   getSignatureStatuses: vi.fn(),
   signRestriction: vi.fn(),
   signForImplementation: vi.fn(),
+  getSigningAttemptStatus: vi.fn(),
   requestChanges: vi.fn(),
   approveRestriction: vi.fn(),
   getCurrentUser: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../services/restrictionApi", () => ({
   getSignatureStatuses: mocks.getSignatureStatuses,
   signRestriction: mocks.signRestriction,
   signForImplementation: mocks.signForImplementation,
+  getSigningAttemptStatus: mocks.getSigningAttemptStatus,
   requestChanges: mocks.requestChanges,
   approveRestriction: mocks.approveRestriction,
   startCancellation: vi.fn(),
@@ -98,6 +100,8 @@ const signButton = () =>
 describe("RestrictionDetailPage", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    // A conflict is checked with the server; by default the attempt left no signature.
+    mocks.getSigningAttemptStatus.mockResolvedValue({ status: "NotSigned" });
     mocks.getCurrentUser.mockResolvedValue(originator);
     mocks.getRestrictionById.mockResolvedValue(draft);
     mocks.getCancellationAwareness.mockResolvedValue([]);
@@ -518,7 +522,10 @@ describe("RestrictionDetailPage", () => {
       name: /underskriver/i,
     });
     expect(pending).toBeDisabled();
-    expect(mocks.signRestriction).toHaveBeenCalledWith("restriction-1");
+    expect(mocks.signRestriction).toHaveBeenCalledWith(
+      "restriction-1",
+      expect.any(String),
+    );
 
     resolveSign(signed);
 
@@ -820,7 +827,10 @@ describe("RestrictionDetailPage", () => {
         name: /underskriver/i,
       });
       expect(pending).toBeDisabled();
-      expect(mocks.signForImplementation).toHaveBeenCalledWith("restriction-1");
+      expect(mocks.signForImplementation).toHaveBeenCalledWith(
+        "restriction-1",
+        expect.any(String),
+      );
 
       resolveSign(supervisorSignature);
 

@@ -210,43 +210,100 @@ public class OperationalRestrictionService
         return restriction;
     }
 
-    public async Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(Guid id, Guid signerId)
+    public async Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(
+        Guid id,
+        Guid signerId,
+        SigningContext? signingContext = null,
+        CancellationToken cancellationToken = default)
     {
-        var restriction = await _repository.GetByIdAsync(id)
-            ?? throw new OperationalRestrictionNotFoundException(id);
+        if (_signatureService == null)
+            throw new InvalidOperationException("SignatureService is not configured.");
 
-        // A restriction returned for changes is signed straight back into the
-        // approval queue; the lifecycle action depends on the current state.
-        if (restriction.State is not (RestrictionState.Draft or RestrictionState.ReturnedForChanges))
-            throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+        var signatureService = _signatureService;
 
-        var action = restriction.State == RestrictionState.ReturnedForChanges
-            ? RestrictionAction.ResubmitForApproval
-            : RestrictionAction.PendingDutyOperationsManagerApproval;
-
-        Signature? signature = null;
-        try
+        // Exclusive until the transaction has committed or the signature has been discarded,
+        // so the signature is either committed or gone, never in between.
+        return await signatureService.RunExclusiveAsync(async () =>
         {
-            signature = _signatureService.SignOriginator(id, signerId);
+            // Before the state check: a retry of an attempt that already committed gets that
+            // signature back, even though the restriction is no longer a draft.
+            var committed = await FindCommittedSignatureAsync(
+                signingContext, signerId, RoleNames.Originator, id, cancellationToken);
+            if (committed != null)
+                return committed;
 
-            await TransitionAsync(
-                id,
-                action,
-                signerId,
-                newVersion =>
-                {
-                    newVersion.SignatureSheet.Add(signature);
-                });
+            var restriction = await _repository.GetByIdAsync(id)
+                ?? throw new OperationalRestrictionNotFoundException(id);
 
-            return signature;
-        }
-        catch
+            if (restriction.State != RestrictionState.Draft)
+                throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
+
+            Signature? signature = null;
+            try
+            {
+                signature = signatureService.SignOriginator(id, signerId, signingContext);
+
+                await TransitionAsync(
+                    id,
+                    RestrictionAction.PendingDutyOperationsManagerApproval,
+                    signerId,
+                    newVersion =>
+                    {
+                        newVersion.SignatureSheet.Add(signature);
+                    });
+
+                return signature;
+            }
+            catch
+            {
+                if (signature != null)
+                    signatureService.DiscardUnpersistedSignature(signature);
+
+                throw;
+            }
+        }, cancellationToken);
+    }
+
+    // Must run inside the signing gate. Returns the signature an earlier attempt with this key
+    // committed, or null if that attempt left none. A key that was used for another signing action
+    // or another restriction is refused, so a retry can never be answered with a signature that
+    // belongs somewhere else.
+    private async Task<Signature?> FindCommittedSignatureAsync(
+        SigningContext? signingContext,
+        Guid signerId,
+        string expectedRole,
+        Guid restrictionId,
+        CancellationToken cancellationToken)
+    {
+        if (_signatureService == null || signingContext?.AttemptKey is not { } attemptKey)
+            return null;
+
+        var existing = await _signatureService.FindSignatureAsync(attemptKey, signerId, cancellationToken);
+        if (existing == null)
+            return null;
+
+        if (existing.SigneeRole != expectedRole
+            || !await IsSameRestrictionAsync(existing.OperationalRestrictionId, restrictionId))
         {
-            if (signature != null)
-                _signatureService.DiscardUnpersistedSignature(signature);
-
-            throw;
+            throw new AttemptKeyReusedException(attemptKey);
         }
+
+        return existing;
+    }
+
+    // Two version ids belong to the same restriction when they share the original restriction.
+    private async Task<bool> IsSameRestrictionAsync(Guid versionId, Guid otherVersionId)
+    {
+        if (versionId == otherVersionId)
+            return true;
+
+        var version = await _repository.GetByIdAsync(versionId);
+        var otherVersion = await _repository.GetByIdAsync(otherVersionId);
+        if (version == null || otherVersion == null)
+            return false;
+
+        return (version.OriginalOperationalRestrictionId ?? version.RestrictionId)
+            == (otherVersion.OriginalOperationalRestrictionId ?? otherVersion.RestrictionId);
     }
 
 
@@ -254,41 +311,53 @@ public class OperationalRestrictionService
     /// The control room supervisor signs the restriction for implementation, which moves it from PendingControlRoomSupervisorApproval to Active.
     /// Only users with the ControlroomSupervisor role may sign.
     /// </summary>
-    public async Task<Signature> SignControlRoomSupervisorApprovalAsync(Guid id, Guid signerId)
+    public async Task<Signature> SignControlRoomSupervisorApprovalAsync(
+        Guid id,
+        Guid signerId,
+        SigningContext? signingContext = null,
+        CancellationToken cancellationToken = default)
     {
         var signatureService = _signatureService;
 
-        var restriction = await _repository.GetByIdAsync(id)
-            ?? throw new OperationalRestrictionNotFoundException(id);
-
-        if (restriction.State != RestrictionState.PendingControlRoomSupervisorApproval)
-            throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
-
-        Signature? signature = null;
-        try
+        return await signatureService.RunExclusiveAsync(async () =>
         {
-            signature = signatureService.SignControlRoomSupervisor(id, signerId);
-            await TransitionAsync(
-                id,
-                RestrictionAction.Active,
-                signerId,
-                newVersion =>
-                {
-                    newVersion.SignatureSheet.Add(signature);
+            var committed = await FindCommittedSignatureAsync(
+                signingContext, signerId, RoleNames.ControlroomSupervisor, id, cancellationToken);
+            if (committed != null)
+                return committed;
 
-                    newVersion.AssignedOperatorsIds =
-                        signatureService.GetAtWorkAndOffWorkUserIds();
-                });
+            var restriction = await _repository.GetByIdAsync(id)
+                ?? throw new OperationalRestrictionNotFoundException(id);
 
-            return signature;
-        }
-        catch
-        {
-            if (signature != null)
-                signatureService.DiscardUnpersistedSignature(signature);
+            if (restriction.State != RestrictionState.PendingControlRoomSupervisorApproval)
+                throw new OperationalRestrictionNotSignableException(id, restriction.State.ToString());
 
-            throw;
-        }
+            Signature? signature = null;
+            try
+            {
+                signature = signatureService.SignControlRoomSupervisor(id, signerId, signingContext);
+                await TransitionAsync(
+                    id,
+                    RestrictionAction.Active,
+                    signerId,
+                    newVersion =>
+                    {
+                        newVersion.SignatureSheet.Add(signature);
+
+                        newVersion.AssignedOperatorsIds =
+                            signatureService.GetAtWorkAndOffWorkUserIds();
+                    });
+
+                return signature;
+            }
+            catch
+            {
+                if (signature != null)
+                    signatureService.DiscardUnpersistedSignature(signature);
+
+                throw;
+            }
+        }, cancellationToken);
     }
 
     /// <summary>

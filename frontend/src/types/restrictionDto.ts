@@ -17,6 +17,9 @@ export type RestrictionStatus =
   | "AwaitingOperatorSignOut"
   | "Unknown";
 
+// Coarse device class the server recorded with a signature.
+export type DeviceClass = "Phone" | "Tablet" | "Desktop" | "Unknown";
+
 export interface SignatureDto {
   signeeId: string;
   restrictionVersion?: number;
@@ -24,6 +27,13 @@ export interface SignatureDto {
   signeeName?: string;
   signeeRole: string;
   signedAt: string;
+  deviceClass?: DeviceClass;
+}
+
+// Answer to "did my signing attempt leave a signature?" after a lost connection.
+export interface SigningAttemptStatusDto {
+  status: "Signed" | "NotSigned";
+  signature?: SignatureDto;
 }
 
 export interface RestrictionHistoryEntry {

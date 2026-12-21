@@ -16,7 +16,11 @@ public interface IOperationalRestrictionService
 
     Task<OperationalRestrictionDto> GetRestrictionByIdAsync(Guid id);
     Task<List<OperationalRestrictionDto>> GetAllAsync();
-    Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(Guid id, Guid signerId);
+    Task<Signature> SignOriginatorAndAdvanceToPendingApprovalAsync(
+          Guid id,
+          Guid signerId,
+          SigningContext? signingContext = null,
+          CancellationToken cancellationToken = default);
 
     Task<List<OperationalRestrictionDto>> GetActiveRestrictionsAsync();
 
@@ -54,29 +58,8 @@ public interface IOperationalRestrictionService
           Guid id,
           Guid actorId);
     Task<Signature> SignControlRoomSupervisorApprovalAsync(
-          Guid id, Guid signerId);
-
-    Task<OperationalRestrictionDto> StartCancellationAsync(
-          Guid id,
-          Guid actorId);
-
-    Task<OperationalRestrictionDto> ApproveCancellationAsync(
-          Guid id,
-          Guid approverId);
-
-    Task<OperationalRestrictionDto> ControlRoomCancellationAsync(
-          Guid id,
-          Guid actorId);
-
-    Task<List<CancellationAwarenessStatusDto>> GetCancellationAwarenessAsync(Guid id, Guid currentUserId);
-
-    Task<List<CancellationAwarenessStatusDto>> ConfirmCancellationAwarenessAsync(
-          Guid id,
-          Guid signerId);
-
-    Task<List<CancellationAwarenessStatusDto>> RecordCancellationAwarenessUnobtainableAsync(
           Guid id,
           Guid signerId,
-          string reason,
-          Guid managerId);
+          SigningContext? signingContext = null,
+          CancellationToken cancellationToken = default);
 }

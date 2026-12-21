@@ -5,6 +5,7 @@ import { BackButton } from "@/components/common/BackButton.tsx";
 import { RequestedChangesNotice } from "@/components/RestrictionDetail/RequestedChangesNotice.tsx";
 import { CancellationAwarenessPanel } from "@/components/RestrictionDetail/CancellationAwarenessPanel.tsx";
 import { RestrictionActions } from "@/components/RestrictionDetail/RestrictionActions.tsx";
+import { SigningOutcomeNotice } from "@/components/RestrictionDetail/SigningOutcomeNotice.tsx";
 import { RestrictionDetails } from "@/components/RestrictionDetail/RestrictionDetails.tsx";
 import { RestrictionHeader } from "@/components/RestrictionDetail/RestrictionHeader.tsx";
 import { ReviewCommentCard } from "@/components/RestrictionDetail/ReviewCommentCard.tsx";
@@ -27,13 +28,14 @@ import {
   useRestrictionPermissions,
 } from "../hooks/useRestrictionPermissions";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import { useSigningAttempt } from "../hooks/useSigningAttempt";
 import { useRestriction } from "../hooks/useRestriction";
 import type {
   CancellationAwarenessStatusDto,
   SignatureStatusDto,
 } from "../types/restrictionDto";
 import { restrictionTexts as t } from "../lib/restrictionTexts";
-import type { RestrictionDto } from "../types/restrictionDto";
+import type { RestrictionDto, SignatureDto } from "../types/restrictionDto";
 import {
   getRestrictionById,
   getCancellationAwareness,
@@ -217,47 +219,48 @@ export function RestrictionDetailPage() {
       } | null
     )?.successMessage;
 
-  async function handleSign() {
-    if (!restriction) return;
-
-    setSigning(true);
-    setSignError(null);
-
-    try {
+  // Both signing actions run through useSigningAttempt: the UI only shows a
+  // signature once the server has confirmed it, and a dropped connection is
+  // resolved by asking the server what happened to the attempt.
+  const signAttempt = useSigningAttempt<RestrictionDto | null>({
+    send: (attemptKey) => signRestriction(restriction?.id ?? "", attemptKey),
+    onSigned: async (result) => {
       // The response may or may not carry the updated restriction; if not,
       // re-fetch this one restriction so the signature block is shown.
-      const updated =
-        (await signRestriction(restriction.id)) ??
-        (await getRestrictionById(restriction.id));
-      setRestriction(updated);
-    } catch (error) {
-      // State stays Draft; the restriction in memory is left untouched.
-      setSignError(signErrorMessage(error));
-    } finally {
-      setSigning(false);
-    }
+      if (!restriction) return;
+      setRestriction(result ?? (await getRestrictionById(restriction.id)));
+    },
+    errorMessage: signErrorMessage,
+  });
+
+  const signForImplementationAttempt = useSigningAttempt<SignatureDto>({
+    send: (attemptKey) =>
+      signForImplementation(restriction?.id ?? "", attemptKey),
+    onSigned: async (signature) => {
+      if (!restriction) return;
+      if (signature) {
+        setRestriction({
+          ...restriction,
+          status: "Active",
+          signatures: [...restriction.signatures, signature],
+        });
+      } else {
+        setRestriction(await getRestrictionById(restriction.id));
+      }
+      setSignForImplementationSuccess(true);
+    },
+    errorMessage: signForImplementationErrorMessage,
+  });
+
+  async function handleSign() {
+    if (!restriction) return;
+    await signAttempt.start();
   }
 
   async function handleSignForImplementation() {
     if (!restriction) return;
-
-    setSigningForImplementation(true);
-    setSignForImplementationError(null);
     setSignForImplementationSuccess(false);
-
-    try {
-      const signature = await signForImplementation(restriction.id);
-      setRestriction({
-        ...restriction,
-        status: "Active",
-        signatures: [...restriction.signatures, signature],
-      });
-      setSignForImplementationSuccess(true);
-    } catch (error) {
-      setSignForImplementationError(signForImplementationErrorMessage(error));
-    } finally {
-      setSigningForImplementation(false);
-    }
+    await signForImplementationAttempt.start();
   }
 
   async function handleApprove() {
@@ -476,17 +479,22 @@ export function RestrictionDetailPage() {
       {signError && <ErrorAlert>{signError}</ErrorAlert>}
       {approveError && <ErrorAlert>{approveError}</ErrorAlert>}
 
-      {signForImplementationError && (
-        <ErrorAlert>{signForImplementationError}</ErrorAlert>
+      {signForImplementationAttempt.error && (
+        <ErrorAlert>{signForImplementationAttempt.error}</ErrorAlert>
       )}
 
       {requestChangesError && <ErrorAlert>{requestChangesError}</ErrorAlert>}
 
-      {cancellationError && <ErrorAlert>{cancellationError}</ErrorAlert>}
+      {outcomeUnknownAttempt && (
+        <SigningOutcomeNotice
+          checking={false}
+          onCheck={() => void outcomeUnknownAttempt.checkOutcome()}
+        />
+      )}
 
       <RestrictionActions
-        canSign={canSign}
-        signing={signing}
+        canSign={canSign && !outcomeUnknownAttempt}
+        signing={signAttempt.phase === "signing"}
         onSign={handleSign}
         onEdit={() => navigate(`/restrictions/${restriction.id}/edit`)}
         canApprove={canApprove}
@@ -495,8 +503,12 @@ export function RestrictionDetailPage() {
         canRequestChanges={canRequestChanges}
         submittingChanges={requestingChanges}
         onRequestChanges={handleRequestChanges}
-        canSignForImplementation={canSignForImplementation}
-        signingForImplementation={signingForImplementation}
+        canSignForImplementation={
+          canSignForImplementation && !outcomeUnknownAttempt
+        }
+        signingForImplementation={
+          signForImplementationAttempt.phase === "signing"
+        }
         onSignForImplementation={handleSignForImplementation}
         cancellationStep={availableCancellationStep}
         cancelling={cancelling}
