@@ -43,7 +43,14 @@ public class OperationalRestrictionServiceTests
     {
         private readonly List<Signature> _signatures = new();
 
-        public Signature SignOriginator(Guid operationalRestrictionId, Guid signerUserId) =>
+        public Task<T> RunExclusiveAsync<T>(Func<Task<T>> signingAction, CancellationToken cancellationToken = default) =>
+            signingAction();
+
+        public Task<Signature?> FindSignatureAsync(Guid attemptKey, Guid signerUserId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_signatures.FirstOrDefault(signature =>
+                signature.AttemptKey == attemptKey && signature.SigneeId == signerUserId));
+
+        public Signature SignOriginator(Guid operationalRestrictionId, Guid signerUserId, SigningContext? signingContext = null) =>
             CreateSignature(operationalRestrictionId, signerUserId, "Originator");
 
         public Signature? GetOriginatorSignature(Guid operationalRestrictionId) =>
@@ -54,7 +61,7 @@ public class OperationalRestrictionServiceTests
         public Signature SignDutyOperationsManager(Guid operationalRestrictionId, Guid signerUserId) =>
             CreateSignature(operationalRestrictionId, signerUserId, "DutyOperationsManager");
 
-        public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId) =>
+        public Signature SignControlRoomSupervisor(Guid operationalRestrictionId, Guid signerUserId, SigningContext? signingContext = null) =>
             CreateSignature(operationalRestrictionId, signerUserId, "ControlroomSupervisor");
 
         public bool HasRole(Guid userId, string roleName) => false;

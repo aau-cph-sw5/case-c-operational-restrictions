@@ -273,6 +273,7 @@ public class RemoteSigningTests
             OperationalRestrictionId = restriction.RestrictionId,
             SigneeId = restriction.OriginatorUserId,
             SigneeRole = RoleNames.Originator,
+            RestrictionVersion = restriction.Version,
             SignedAt = DateTime.UtcNow,
             DeviceClass = DeviceClass.Phone,
             UserAgent = PhoneAgent,
@@ -520,7 +521,7 @@ public class RemoteSigningTests
 
     private SignatureController CreateSignatureController(Guid currentUserId)
     {
-        return new SignatureController(_signatureService)
+        return new SignatureController(_signatureService, _restrictionService)
         {
             ControllerContext = new ControllerContext
             {

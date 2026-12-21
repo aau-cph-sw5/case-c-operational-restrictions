@@ -94,6 +94,10 @@ public class AttemptKeyReusedException : Exception
 {
     public AttemptKeyReusedException(Guid attemptKey)
         : base($"Attempt key {attemptKey} was already used for a different signing action")
+    {
+    }
+}
+
 public class NotDutyOperationsManagerException : Exception
 {
     public NotDutyOperationsManagerException(Guid userId)

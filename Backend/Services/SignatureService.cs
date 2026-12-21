@@ -473,16 +473,6 @@ public class SignatureService(
                 // The key belongs to this signing action only if it signed this required signature.
                 if (replayed.RequiresSignatureId != requiredSignature.Id)
                     throw new AttemptKeyReusedException(attemptKey);
-            Id = Guid.NewGuid(),
-            RequiresSignatureId = requiredSignature.Id,
-            OperationalRestrictionId = requiredSignature.OperationalRestrictionId,
-            SigneeId = signerUserId,
-            RestrictionVersion = GetRestrictionVersion(requiredSignature.OperationalRestrictionId),
-            SigneeRole = string.Join(", ", GetRoleNames(signerUserId)),
-            SignedAt = DateTime.UtcNow
-        };
-        //Dette skal smides i databasen selvfølgelig uden de virtuelle fields
-        _signatures.Add(signature);
 
                 return replayed;
             }
@@ -500,6 +490,7 @@ public class SignatureService(
                 RequiresSignatureId = requiredSignature.Id,
                 OperationalRestrictionId = requiredSignature.OperationalRestrictionId,
                 SigneeId = signerUserId,
+                RestrictionVersion = GetRestrictionVersion(requiredSignature.OperationalRestrictionId),
                 SigneeRole = roleNames,
                 SignedAt = DateTime.UtcNow,
                 DeviceClass = context.DeviceClass,
@@ -526,7 +517,7 @@ public class SignatureService(
         }
     }
 
-    private static Signature SignOriginatorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
+    private Signature SignOriginatorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
     {
         var existingSignature = _signatures.FirstOrDefault(signature =>
             signature.OperationalRestrictionId == operationalRestrictionId
@@ -634,7 +625,7 @@ public class SignatureService(
         }
     }
 
-    private static Signature SignControlRoomSupervisorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
+    private Signature SignControlRoomSupervisorLocked(Guid operationalRestrictionId, Guid signerUserId, SigningContext context)
     {
         var existingSignature = _signatures.FirstOrDefault(
             signature => signature.OperationalRestrictionId == operationalRestrictionId
