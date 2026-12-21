@@ -12,6 +12,8 @@ namespace Backend.Services.Auth;
 
 public class JwtService
 {
+    public const string RoleClaimType = "role";
+
     private readonly JwtOptions _options;
 
     public JwtService(IOptions<JwtOptions> options)
@@ -19,7 +21,7 @@ public class JwtService
         _options = options.Value;
     }
 
-    public MintedToken Mint(User user)
+    public MintedToken Mint(User user, IEnumerable<string> roles)
     {
         var issuedAt = DateTime.UtcNow;
         var expiresAt = issuedAt.AddDays(_options.LifetimeDays);
@@ -32,6 +34,11 @@ public class JwtService
             new(JwtRegisteredClaimNames.Name, user.Name),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+
+        foreach (var role in roles)
+        {
+            claims.Add(new Claim(RoleClaimType, role));
+        }
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));
         var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
@@ -48,6 +55,64 @@ public class JwtService
         return new MintedToken(accessToken, expiresAt);
     }
 
+    private const string InvitePurposeClaim = "purpose";
+    private const string InvitePurposeValue = "invite";
+    private string InviteAudience => $"{_options.Audience}-invite";
+
+    public MintedToken MintInviteToken(User user, TimeSpan lifetime)
+    {
+        var issuedAt = DateTime.UtcNow;
+        var expiresAt = issuedAt.Add(lifetime);
+
+        var claims = new List<Claim>
+        {
+            new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new(JwtRegisteredClaimNames.Email, user.Email),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(InvitePurposeClaim, InvitePurposeValue)
+        };
+
+        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));
+        var credentials = new SigningCredentials(signingKey, SecurityAlgorithms.HmacSha256);
+
+        var token = new JwtSecurityToken(
+            issuer: _options.Issuer,
+            audience: InviteAudience,
+            claims: claims,
+            notBefore: issuedAt,
+            expires: expiresAt,
+            signingCredentials: credentials);
+
+        return new MintedToken(new JwtSecurityTokenHandler().WriteToken(token), expiresAt);
+    }
+
+    public ClaimsPrincipal? ValidateInviteToken(string token)
+    {
+        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = _options.Issuer,
+            ValidateAudience = true,
+            ValidAudience = InviteAudience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromMinutes(1)
+        };
+
+        var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
+        try
+        {
+            var principal = handler.ValidateToken(token, parameters, out _);
+            return principal.FindFirst(InvitePurposeClaim)?.Value == InvitePurposeValue ? principal : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     // Same manual validation SimpleForge's JwtService.ValidateInviteToken uses:
     // run the token through the real signature/issuer/audience/lifetime checks
     // instead of trusting anything read out of it, and hand back null on any failure.
@@ -56,6 +121,7 @@ public class JwtService
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SigningKey));
         var parameters = new TokenValidationParameters
         {
+            RoleClaimType = RoleClaimType,
             ValidateIssuer = true,
             ValidIssuer = _options.Issuer,
             ValidateAudience = true,

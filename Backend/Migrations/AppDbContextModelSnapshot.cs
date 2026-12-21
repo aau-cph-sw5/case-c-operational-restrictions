@@ -23,6 +23,48 @@ namespace Backend.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Backend.Models.Entities.CancellationAwarenessRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ImplementationSignerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ImplementationSignerName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OriginalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OriginalRestrictionId", "ImplementationSignerId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CancellationAwarenessRecords_Restriction_Signer");
+
+                    b.ToTable("CancellationAwarenessRecords");
+                });
+
             modelBuilder.Entity("Backend.Models.Entities.File", b =>
                 {
                     b.Property<Guid>("FileId")
@@ -51,6 +93,118 @@ namespace Backend.Migrations
                     b.HasIndex("OperationalRestrictionRestrictionId");
 
                     b.ToTable("File");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.Notification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("OperationalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("RequiresAction")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Title")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationalRestrictionId");
+
+                    b.HasIndex("RecipientUserId", "CreatedAt");
+
+                    b.HasIndex("RecipientUserId", "ReadAt");
+
+                    b.HasIndex("RecipientUserId", "RequiresAction", "ResolvedAt");
+
+                    b.ToTable("Notifications");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.NotificationAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Details")
+                        .HasColumnType("text");
+
+                    b.Property<int>("EventType")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("NotificationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OperationalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NotificationId");
+
+                    b.HasIndex("OperationalRestrictionId", "OccurredAt");
+
+                    b.ToTable("NotificationAuditEntries");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.NotificationDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("NotificationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NotificationId");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("NotificationDeliveries");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.OperationalRestriction", b =>
@@ -219,6 +373,69 @@ namespace Backend.Migrations
                     b.ToTable("RolePermissions");
                 });
 
+            modelBuilder.Entity("Backend.Models.Entities.RequiresSignature", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OperationalRestrictionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("RequiresSignatureStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SigneeId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationalRestrictionId", "SigneeId")
+                        .IsUnique();
+
+                    b.HasIndex("SigneeId");
+
+                    b.ToTable("RequiresSignatures");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.RequiredSignatureOverrideEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorRole")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("PendingCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PendingRestrictionIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("RequiredSignatureOverrideEvents");
+                });
+
             modelBuilder.Entity("Backend.Models.Entities.Signature", b =>
                 {
                     b.Property<Guid>("Id")
@@ -233,6 +450,9 @@ namespace Backend.Migrations
 
                     b.Property<Guid>("OperationalRestrictionId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("RestrictionVersion")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("RequiresSignatureId")
                         .HasColumnType("uuid");
@@ -307,11 +527,57 @@ namespace Backend.Migrations
                     b.ToTable("UserRoleAssignments");
                 });
 
+            modelBuilder.Entity("Backend.Models.Entities.CancellationAwarenessRecord", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.OperationalRestriction", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalRestrictionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_CancellationAwarenessRecords_Restriction");
+                });
+
             modelBuilder.Entity("Backend.Models.Entities.File", b =>
                 {
                     b.HasOne("Backend.Models.Entities.OperationalRestriction", null)
                         .WithMany("Files")
                         .HasForeignKey("OperationalRestrictionRestrictionId");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.Notification", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.OperationalRestriction", "OperationalRestriction")
+                        .WithMany()
+                        .HasForeignKey("OperationalRestrictionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Backend.Models.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OperationalRestriction");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.NotificationAuditEntry", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.NotificationDelivery", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.Notification", "Notification")
+                        .WithMany("Deliveries")
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Notification");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.RolePermission", b =>
@@ -331,6 +597,25 @@ namespace Backend.Migrations
                     b.Navigation("Permission");
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.RequiresSignature", b =>
+                {
+                    b.HasOne("Backend.Models.Entities.OperationalRestriction", "OperationalRestriction")
+                        .WithMany()
+                        .HasForeignKey("OperationalRestrictionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Backend.Models.Entities.User", "Signee")
+                        .WithMany()
+                        .HasForeignKey("SigneeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OperationalRestriction");
+
+                    b.Navigation("Signee");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.Signature", b =>
@@ -359,6 +644,11 @@ namespace Backend.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Backend.Models.Entities.Notification", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("Backend.Models.Entities.OperationalRestriction", b =>

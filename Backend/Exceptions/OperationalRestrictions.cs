@@ -65,6 +65,14 @@ public class NotRequiredSignerException : Exception
     }
 }
 
+public class NotOperatorException : Exception
+{
+    public NotOperatorException(Guid userId)
+        : base($"User {userId} does not have the Operator role")
+    {
+    }
+}
+
 public class RequiresSignatureNotSignableException : Exception
 {
     public RequiresSignatureNotSignableException(Guid requiresSignatureId, string status)
@@ -86,6 +94,42 @@ public class AttemptKeyReusedException : Exception
 {
     public AttemptKeyReusedException(Guid attemptKey)
         : base($"Attempt key {attemptKey} was already used for a different signing action")
+public class NotDutyOperationsManagerException : Exception
+{
+    public NotDutyOperationsManagerException(Guid userId)
+        : base($"User {userId} is not a duty operations manager and cannot approve restrictions")
+    {
+    }
+}
+
+public class NotImplementationSignerException : Exception
+{
+    public NotImplementationSignerException(Guid userId)
+        : base($"User {userId} is not the Control Room Supervisor who implemented this restriction.")
+    {
+    }
+}
+
+public class CancellationAwarenessIncompleteException : Exception
+{
+    public CancellationAwarenessIncompleteException(Guid restrictionId, IReadOnlyCollection<Guid> signerIds)
+        : base($"Cancellation awareness from implementation signer(s) {string.Join(", ", signerIds)} is required before restriction {restrictionId} can be taken out of force.")
+    {
+    }
+}
+
+public class CancellationAwarenessAlreadyRecordedException : InvalidOperationException
+{
+    public CancellationAwarenessAlreadyRecordedException(Guid signerId, Exception? innerException = null)
+        : base($"Cancellation awareness has already been recorded for implementation signer {signerId}.", innerException)
+    {
+    }
+}
+
+public class NotOriginatorException : Exception
+{
+    public NotOriginatorException(Guid restrictionId, Guid userId)
+        : base($"User {userId} is not the originator of operational restriction {restrictionId} and cannot start its cancellation")
     {
     }
 }

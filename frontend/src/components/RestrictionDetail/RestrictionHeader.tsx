@@ -12,16 +12,20 @@ export function RestrictionHeader({
       <p className="font-['Instrument_Sans',sans-serif] text-base font-bold text-[#2563EB]">
         {t.screenLabel}
       </p>
-      <h1 className="font-['Instrument_Sans',sans-serif] text-2xl font-bold break-all text-black">
-        {restriction.id}
+      <h1
+        data-testid="restriction-header-title"
+        className="font-['Instrument_Sans',sans-serif] text-2xl font-bold break-words text-black"
+      >
+        {restriction.title ?? restriction.id}
       </h1>
-      {restriction.reference && (
-        <p className="font-['Instrument_Sans',sans-serif] text-base text-[#6B6B6B]">
-          Ref: {restriction.reference}
-        </p>
-      )}
-      <p className="font-['Instrument_Sans',sans-serif] text-base font-bold text-[#6B6B6B]">
-        {t.idLabel}
+      <p className="font-['Instrument_Sans',sans-serif] text-base text-[#6B6B6B]">
+        Ref: {restriction.reference ?? "—"}
+      </p>
+      <p
+        data-testid="restriction-id"
+        className="font-['Instrument_Sans',sans-serif] text-xs break-all text-[#6B6B6B]"
+      >
+        {t.idLabel}: {restriction.id}
       </p>
       <div className="pt-1">
         <RestrictionStatusBadge status={restriction.status} />

@@ -1,20 +1,14 @@
 // PAGE:
 // Trin-for-trin formular til at oprette en kladde af en driftsrestriktion.
-import { useState } from "react";
+// Ved /restrictions/:id/edit bruges samme formular til at redigere en eksisterende kladde.
+import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Check, Pencil } from "lucide-react";
-import { cn } from "cn";
+import { useNavigate, useParams } from "react-router-dom";
+import { ArrowRight, Check, LoaderCircle, Pencil } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { BackButton } from "../components/common/BackButton";
 import { Alert, AlertDescription, AlertTitle } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Textarea } from "../components/ui/textarea";
@@ -22,7 +16,10 @@ import { authService } from "../services/authService";
 import {
   RestrictionValidationError,
   createRestriction,
+  updateRestriction,
 } from "../services/restrictionApi";
+import { useRestriction } from "../hooks/useRestriction";
+import { loadErrorMessage } from "../lib/utils/loadErrorMessage";
 import { FIELDS, STEPS } from "../lib/restrictionFields";
 import {
   DATE_RANGE_ERROR,
@@ -35,15 +32,51 @@ import type {
   RestrictionField,
   RestrictionFormValues,
 } from "../lib/restrictionValidation";
-import { AppHeader } from "../components/AppHeader";
+
+// The API returns ISO timestamps; date inputs need yyyy-MM-dd.
+function toDateInputValue(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : "";
+}
+
+// Shared page shell, matching OverviewPage/NotificationPage: a centered
+// white column on the app background that leaves room for the bottom nav.
+const pageShellClasses =
+  "flex h-full w-full justify-center bg-[#F8FAFC] antialiased text-foreground overscroll-none";
+const pageColumnClasses =
+  "flex h-full w-full max-w-md flex-col overflow-hidden border-x border-border/40 bg-white shadow-xl";
 
 export function CreateRestrictionPage() {
   const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const isEditing = Boolean(id);
+  const {
+    restriction: existingRestriction,
+    loading: existingLoading,
+    error: existingError,
+  } = useRestriction(id);
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<RestrictionFormValues>(EMPTY_VALUES);
   const [errors, setErrors] = useState<FormErrors>({});
   const [serverErrors, setServerErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+
+  // In edit mode the form is prefilled with the draft and opens on the
+  // review step (the last one).
+  useEffect(() => {
+    if (!existingRestriction) return;
+
+    setValues({
+      title: existingRestriction.title ?? "",
+      reference: existingRestriction.reference ?? "",
+      situationDescription: existingRestriction.situationDescription ?? "",
+      restrictionDescription: existingRestriction.restrictionDescription ?? "",
+      startDate: toDateInputValue(existingRestriction.startDate),
+      endDate: toDateInputValue(existingRestriction.endDate),
+      cancellationDescription:
+        existingRestriction.cancellationDescription ?? "",
+    });
+    setStep(STEPS.length - 1);
+  }, [existingRestriction]);
 
   const isLastStep = step === STEPS.length - 1;
   const stepFields = FIELDS.filter((field) => field.step === step);
@@ -133,22 +166,28 @@ export function CreateRestrictionPage() {
     setLoading(true);
     setServerErrors([]);
 
+    const payload = {
+      title: values.title.trim(),
+      reference: values.reference.trim() || undefined,
+      startDate: values.startDate,
+      endDate: values.endDate || null,
+      situationDescription: values.situationDescription.trim(),
+      restrictionDescription: values.restrictionDescription.trim(),
+      cancellationDescription: values.cancellationDescription.trim(),
+    };
+
     try {
-      const created = await createRestriction(
-        {
-          title: values.title.trim(),
-          reference: values.reference.trim() || undefined,
-          startDate: values.startDate,
-          endDate: values.endDate || null,
-          situationDescription: values.situationDescription.trim(),
-          restrictionDescription: values.restrictionDescription.trim(),
-          cancellationDescription: values.cancellationDescription.trim(),
-        },
-        token,
-      );
-      navigate(`/restrictions/${created.id}`, {
-        state: { notification: "Driftsrestriktion oprettet som kladde." },
-      });
+      if (isEditing && id) {
+        const updated = await updateRestriction(id, payload, token);
+        navigate(`/restrictions/${updated.id}`, {
+          state: { notification: "Kladdet er opdateret." },
+        });
+      } else {
+        const created = await createRestriction(payload, token);
+        navigate(`/restrictions/${created.id}`, {
+          state: { notification: "Driftsrestriktion oprettet som kladde." },
+        });
+      }
     } catch (err) {
       if (err instanceof RestrictionValidationError) {
         setServerErrors(err.messages);
@@ -162,50 +201,73 @@ export function CreateRestrictionPage() {
     }
   }
 
+  if (isEditing && existingLoading) {
+    return (
+      <div className={pageShellClasses}>
+        <div className={cn(pageColumnClasses, "p-4")}>
+          <p
+            role="status"
+            className="flex items-center gap-2 text-muted-foreground"
+          >
+            <LoaderCircle className="size-4 animate-spin" aria-hidden />
+            Indlæser kladde...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isEditing && (existingError || !existingRestriction)) {
+    return (
+      <div className={pageShellClasses}>
+        <div className={cn(pageColumnClasses, "p-4")}>
+          <Alert variant="destructive" className="w-full min-w-0">
+            <AlertTitle>Kladdet kunne ikke indlæses</AlertTitle>
+            <AlertDescription>
+              {existingError
+                ? loadErrorMessage(existingError)
+                : "Kladden blev ikke fundet."}
+            </AlertDescription>
+          </Alert>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="mx-auto flex h-[calc(100svh-5rem)] w-full max-w-xl min-w-0 flex-col gap-4 overflow-hidden p-4 text-left">
-      <AppHeader title="Opret ny Driftsrestriktion" />
+    <div className={pageShellClasses}>
+      <div className={pageColumnClasses}>
+        {serverErrors.length > 0 && (
+          <div className="shrink-0 border-b border-border/60 px-4 py-3">
+            <Alert variant="destructive" className="w-full min-w-0">
+              <AlertTitle>
+                {isEditing
+                  ? "Kladdet kunne ikke opdateres"
+                  : "Driftsrestriktionen kunne ikke oprettes"}
+              </AlertTitle>
+              <AlertDescription>
+                <ul className="mt-2 list-disc pl-5 text-sm">
+                  {serverErrors.map((message) => (
+                    <li key={message} className="wrap-break-word">
+                      {message}
+                    </li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          </div>
+        )}
 
-      {serverErrors.length > 0 && (
-        <Alert variant="destructive" className="w-full min-w-0">
-          <AlertTitle>Driftsrestriktionen kunne ikke oprettes</AlertTitle>
-          <AlertDescription>
-            <ul className="mt-2 list-disc pl-5 font-body text-base">
-              {serverErrors.map((message) => (
-                <li key={message} className="wrap-break-word">
-                  {message}
-                </li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <form
-        onSubmit={handleSubmit}
-        noValidate
-        className="flex flex-col flex-1 w-full min-w-0 max-w-full"
-      >
-        <Card className="flex min-h-0 h-full w-full min-w-0 max-w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-          <CardHeader className="shrink-0 space-y-3 pb-3 border-b border-border/40 w-full min-w-0 max-w-full overflow-hidden">
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="flex min-h-0 w-full min-w-0 flex-1 flex-col"
+        >
+          <header className="shrink-0 space-y-3 border-b border-border/40 px-4 py-3">
             <div className="flex items-center justify-between">
-              {step > 0 ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setStep(step - 1)}
-                  className="h-7 -ml-2 gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                  aria-label="Gå til forrige trin"
-                >
-                  <ArrowLeft className="size-4" />
-                  <span className="text-xs font-semibold">Tilbage</span>
-                </Button>
-              ) : (
-                <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
-                  DRIFTSKONTROL
-                </span>
-              )}
+              <span className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+                DRIFTSKONTROL
+              </span>
               <span className="text-xs font-bold text-muted-foreground">
                 {step + 1} af {STEPS.length}
               </span>
@@ -245,20 +307,20 @@ export function CreateRestrictionPage() {
               })}
             </div>
 
-            <div className="pt-2 text-left">
+            <div className="pt-1 text-left">
               <span className="text-xs font-bold tracking-wider text-primary uppercase">
                 {STEPS[step].eyebrow}
               </span>
-              <CardTitle className="font-serif text-2xl md:text-3xl font-bold text-foreground mt-1">
+              <h2 className="mt-1 font-heading text-xl font-bold text-foreground md:text-2xl">
                 {STEPS[step].heading}
-              </CardTitle>
-              <CardDescription className="text-sm text-muted-foreground mt-1 leading-relaxed">
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {STEPS[step].description}
-              </CardDescription>
+              </p>
             </div>
-          </CardHeader>
+          </header>
 
-          <CardContent className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 space-y-5 text-left py-4 px-6">
+          <main className="min-h-0 flex-1 space-y-5 overflow-y-auto overflow-x-hidden px-4 py-4 text-left">
             {stepFields.map((field) => {
               const errorId = `${field.name}-error`;
               const helperId = `${field.name}-helper`;
@@ -489,20 +551,16 @@ export function CreateRestrictionPage() {
                 </div>
               </div>
             )}
-          </CardContent>
+          </main>
 
-          <CardFooter className="shrink-0 mt-auto flex items-center justify-between gap-3 pt-3 pb-4 px-6 border-t border-border/50 bg-card">
+          <footer className="shrink-0 flex items-center justify-between gap-3 border-t border-border/50 px-4 py-3">
             {step > 0 ? (
-              <Button
+              <BackButton
                 key="back-step-btn"
-                type="button"
-                variant="outline"
                 onClick={() => setStep(step - 1)}
                 disabled={loading}
                 className="gap-1.5 font-medium"
-              >
-                <ArrowLeft className="size-4" /> Tilbage
-              </Button>
+              />
             ) : (
               <span />
             )}
@@ -514,7 +572,13 @@ export function CreateRestrictionPage() {
                 disabled={loading}
                 className="gap-2 bg-primary hover:bg-primary/90 font-semibold px-5"
               >
-                {loading ? "Opretter..." : "Opret kladde"}
+                {loading
+                  ? isEditing
+                    ? "Opdaterer..."
+                    : "Opretter..."
+                  : isEditing
+                    ? "Opdater kladde"
+                    : "Opret kladde"}
                 {!loading && <Check className="size-4" />}
               </Button>
             ) : (
@@ -527,9 +591,9 @@ export function CreateRestrictionPage() {
                 Fortsæt <ArrowRight className="size-4" />
               </Button>
             )}
-          </CardFooter>
-        </Card>
-      </form>
+          </footer>
+        </form>
+      </div>
     </div>
   );
 }

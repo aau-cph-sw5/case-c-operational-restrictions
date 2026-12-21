@@ -15,7 +15,8 @@ public enum RestrictionAction
     OperatorsArchive,
     Approved,
     PendingControlRoomSupervisorApproval,
-    Active
+    Active,
+    ResubmitForApproval
 }
 
 public sealed record RestrictionTransition(
@@ -77,6 +78,21 @@ public static class RestrictionLifecycle
                     "OperationalRestrictionIdIsFound"
                 }),
 
+            // From ReturnedForChanges State directly to
+            // PendingDutyOperationsManagerApproval State when the originator
+            // signs the resubmission (same guards as signing a draft).
+            [RestrictionAction.ResubmitForApproval] = new(
+                RestrictionAction.ResubmitForApproval,
+                From: RestrictionState.ReturnedForChanges,
+                To: RestrictionState.PendingDutyOperationsManagerApproval,
+                Guards: new[]
+                {
+                    "StartDateIsFound",
+                    "DescriptionTextIsFound",
+                    "OriginatorSignatureIsFound",
+                    "OperationalRestrictionIdIsFound"
+                }),
+
             // From PendingDutyOperationsManagerApproval State to CancelledRefused State
             [RestrictionAction.CancelledRefused] = new(
                 RestrictionAction.CancelledRefused,
@@ -120,6 +136,46 @@ public static class RestrictionLifecycle
                     "DutyOperationsManagerSignatureIsFound",
                     "ControlRoomSupervisorSignatureIsFound",
                     "OperatorsAreAssigned"
+                }),
+
+            // Cancellation chain (C5.1-C5.3): a linear, three-signature
+            // sequence with no branching. Each action is only valid from its
+            // declared From state, so a step is refused unless the previous
+            // one is complete.
+            // Step 1: the originator signs to move an Active restriction to
+            // PendingCancellation.
+            [RestrictionAction.OriginatorStartCancellation] = new(
+                RestrictionAction.OriginatorStartCancellation,
+                From: RestrictionState.Active,
+                To: RestrictionState.PendingCancellation,
+                Guards: new[]
+                {
+                    "OriginatorCancellationSignatureIsFound"
+                }),
+
+            // Step 2: the Duty Operations Manager confirms the cause is
+            // resolved and signs.
+            [RestrictionAction.DutyOperationsManagerApproveCancellation] = new(
+                RestrictionAction.DutyOperationsManagerApproveCancellation,
+                From: RestrictionState.PendingCancellation,
+                To: RestrictionState.CancellationApproved,
+                Guards: new[]
+                {
+                    "OriginatorCancellationSignatureIsFound",
+                    "DutyOperationsManagerCancellationSignatureIsFound"
+                }),
+
+            // Step 3: the Control Room Supervisor signs to take the
+            // restriction out of force.
+            [RestrictionAction.ControlRoomCancellation] = new(
+                RestrictionAction.ControlRoomCancellation,
+                From: RestrictionState.CancellationApproved,
+                To: RestrictionState.OutOfForce,
+                Guards: new[]
+                {
+                    "OriginatorCancellationSignatureIsFound",
+                    "DutyOperationsManagerCancellationSignatureIsFound",
+                    "ControlRoomCancellationSignatureIsFound"
                 })
         };
 }

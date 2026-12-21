@@ -1,5 +1,5 @@
 import { ErrorAlert } from "@/components/common/ErrorAlert.tsx";
-import { TemporaryBackButton } from "@/components/common/TemporaryBackButton.tsx";
+import { BackButton } from "@/components/common/BackButton.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { pageClasses } from "@/lib/pageLayout.ts";
 import { restrictionTexts as t } from "@/lib/restrictionTexts.ts";
@@ -18,7 +18,7 @@ export function ErrorPage({
 }: ErrorPageProps) {
   return (
     <div className={pageClasses}>
-      <TemporaryBackButton />
+      <BackButton />
       <ErrorAlert>{message}</ErrorAlert>
       {backTo && (
         <Link

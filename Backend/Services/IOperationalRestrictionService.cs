@@ -26,7 +26,8 @@ public interface IOperationalRestrictionService
 
     Task<OperationalRestrictionDto> EditRestrictionAsync(
           Guid id,
-          OperationalRestrictionDto updateRestrictionDto);
+          UpdateRestrictionRequest data,
+          Guid actorId);
 
     Task<OperationalRestrictionDto> SubmitForApprovalAsync(
           Guid id,

@@ -8,19 +8,34 @@ import type { RestrictionDto } from "../types/restrictionDto";
 
 const mocks = vi.hoisted(() => ({
   getRestrictionById: vi.fn(),
+  getCancellationAwareness: vi.fn(),
+  confirmCancellationAwareness: vi.fn(),
+  markCancellationAwarenessUnobtainable: vi.fn(),
+  signCancellation: vi.fn(),
+  getSignatureStatuses: vi.fn(),
   signRestriction: vi.fn(),
   signForImplementation: vi.fn(),
   getSigningAttemptStatus: vi.fn(),
   requestChanges: vi.fn(),
+  approveRestriction: vi.fn(),
   getCurrentUser: vi.fn(),
 }));
 
 vi.mock("../services/restrictionApi", () => ({
   getRestrictionById: mocks.getRestrictionById,
+  getCancellationAwareness: mocks.getCancellationAwareness,
+  confirmCancellationAwareness: mocks.confirmCancellationAwareness,
+  markCancellationAwarenessUnobtainable:
+    mocks.markCancellationAwarenessUnobtainable,
+  getSignatureStatuses: mocks.getSignatureStatuses,
   signRestriction: mocks.signRestriction,
   signForImplementation: mocks.signForImplementation,
   getSigningAttemptStatus: mocks.getSigningAttemptStatus,
   requestChanges: mocks.requestChanges,
+  approveRestriction: mocks.approveRestriction,
+  startCancellation: vi.fn(),
+  approveCancellation: vi.fn(),
+  signCancellation: mocks.signCancellation,
 }));
 
 vi.mock("../services/authService", () => ({
@@ -69,6 +84,11 @@ function renderPage(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/restrictions/:id" element={<RestrictionDetailPage />} />
+        <Route
+          path="/restrictions/:id/edit"
+          element={<div>Rediger kladde side</div>}
+        />
+        <Route path="/restrictions" element={<div>DR Liste</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -84,30 +104,194 @@ describe("RestrictionDetailPage", () => {
     mocks.getSigningAttemptStatus.mockResolvedValue({ status: "NotSigned" });
     mocks.getCurrentUser.mockResolvedValue(originator);
     mocks.getRestrictionById.mockResolvedValue(draft);
+    mocks.getCancellationAwareness.mockResolvedValue([]);
+    mocks.getSignatureStatuses.mockResolvedValue([]);
   });
 
   it("fetches only the requested restriction by id", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(mocks.getRestrictionById).toHaveBeenCalledTimes(1);
     expect(mocks.getRestrictionById).toHaveBeenCalledWith("restriction-1");
   });
 
+  it("shows the title as the big heading and the id as small text under Ref", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      title: "Sporarbejde ved Nørreport",
+      reference: "REF-2026-001",
+    });
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Sporarbejde ved Nørreport");
+    expect(screen.getByTestId("restriction-header-title")).toBe(heading);
+    // break-words wraps at spaces; break-all would split words mid-string.
+    expect(heading.className).toContain("break-words");
+    expect(heading.className).not.toContain("break-all");
+
+    expect(screen.getByText(/Ref:/)).toHaveTextContent("REF-2026-001");
+    const idLine = screen.getByTestId("restriction-id");
+    expect(idLine).toHaveTextContent("restriction-1");
+    expect(idLine.className).toContain("text-xs");
+  });
+
+  it("falls back to the id as heading when the restriction has no title", async () => {
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("restriction-1");
+  });
+
+  it("navigates to the restrictions list when clicking Tilbage", async () => {
+    renderPage();
+    await screen.findByTestId("restriction-id");
+
+    fireEvent.click(screen.getByRole("button", { name: /^tilbage$/i }));
+
+    expect(await screen.findByText("DR Liste")).toBeInTheDocument();
+  });
+
+  it("keeps final cancellation blocked until awareness status is refreshed", async () => {
+    const supervisor = {
+      id: "supervisor-1",
+      name: "Rita Supervisor",
+      email: "rita@example.test",
+      roles: ["ControlroomSupervisor"],
+    };
+    const cancellationApproved: RestrictionDto = {
+      ...draft,
+      status: "CancellationApproved",
+    };
+    const pending = [
+      {
+        signerId: "supervisor-1",
+        signerName: "Rita Supervisor",
+        status: "Pending" as const,
+        reason: null,
+        recordedByUserId: null,
+        recordedByName: null,
+        recordedAt: null,
+      },
+    ];
+    const confirmed = [
+      {
+        ...pending[0],
+        status: "Confirmed" as const,
+        recordedByUserId: "supervisor-1",
+        recordedByName: "Rita Supervisor",
+        recordedAt: "2026-11-29T14:00:00Z",
+      },
+    ];
+
+    mocks.getCurrentUser.mockResolvedValue(supervisor);
+    mocks.getRestrictionById.mockResolvedValue(cancellationApproved);
+    mocks.getCancellationAwareness
+      .mockResolvedValueOnce(pending)
+      .mockResolvedValue(confirmed);
+    mocks.confirmCancellationAwareness.mockResolvedValue(confirmed);
+
+    renderPage();
+
+    expect(await screen.findByText("Afventer bekræftelse")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /tag ud af kraft/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Bekræft kendskab til annulleringen",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /tag ud af kraft/i }),
+    ).toBeInTheDocument();
+    expect(mocks.getCancellationAwareness).toHaveBeenCalledTimes(2);
+  });
+
   it("renders id, state badge, dates in local and UTC, and description", async () => {
     renderPage();
 
-    expect(await screen.findByText("restriction-1")).toBeInTheDocument();
+    expect(await screen.findByTestId("restriction-id")).toBeInTheDocument();
     expect(screen.getByTestId("status-badge")).toHaveTextContent("Kladde");
+    // Local line is timezone-dependent, so only the DD-MM-YYYY HH:mm:ss GMT±h
+    // shape is asserted; the UTC line is exact.
+    expect(screen.getByTestId("start-local").textContent).toMatch(
+      /^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
     expect(screen.getByTestId("start-utc")).toHaveTextContent(
-      "2026-11-01 08:00:00 UTC",
+      "01-11-2026 08:00:00 UTC",
+    );
+    expect(screen.getByTestId("end-local").textContent).toMatch(
+      /^\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
     );
     expect(screen.getByTestId("end-utc")).toHaveTextContent(
-      "2026-11-02 18:30:00 UTC",
+      "02-11-2026 18:30:00 UTC",
     );
-    expect(screen.getByTestId("start-local")).toBeInTheDocument();
-    expect(screen.getByTestId("end-local")).toBeInTheDocument();
     expect(screen.getByText(/speed limit 40 km\/h/i)).toBeInTheDocument();
+  });
+
+  it("shows the actor name in the history when the API provides it", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "CreateDraft",
+          fromState: null,
+          toState: "Draft",
+          actorId: "user-1",
+          actorName: "Olivia Originator",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Aktør: Olivia Originator");
+    expect(entry).not.toHaveTextContent("user-1");
+  });
+
+  it("falls back to the actor id in the history when no name is known", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "CreateDraft",
+          fromState: null,
+          toState: "Draft",
+          actorId: "user-99",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Aktør: user-99");
+  });
+
+  it("labels a ResubmitForApproval history entry in Danish", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      history: [
+        {
+          action: "ResubmitForApproval",
+          fromState: "ReturnedForChanges",
+          toState: "PendingDutyOperationsManagerApproval",
+          actorId: "user-1",
+          actorName: "Olivia Originator",
+          occurredAt: "2026-10-22T09:05:07Z",
+        },
+      ],
+    });
+    renderPage();
+
+    const entry = await screen.findByTestId("restriction-history-entry");
+    expect(entry).toHaveTextContent("Genindsendt til godkendelse");
+    expect(entry).not.toHaveTextContent("ResubmitForApproval");
   });
 
   it("shows the saved requested-changes comment to the originator after loading", async () => {
@@ -124,7 +308,7 @@ describe("RestrictionDetailPage", () => {
 
   it("does not show a requested-changes notice for a draft", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(
       screen.queryByTestId("requested-changes-notice"),
@@ -142,7 +326,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Please add the affected track section.",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(
       screen.queryByTestId("requested-changes-notice"),
@@ -189,7 +373,7 @@ describe("RestrictionDetailPage", () => {
       reviewDescription: "Old comment",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.queryByTestId("review-comment")).not.toBeInTheDocument();
   });
@@ -210,14 +394,19 @@ describe("RestrictionDetailPage", () => {
     expect(screen.queryByTestId("signature-block")).not.toBeInTheDocument();
   });
 
-  it("shows signer, role and UTC timestamp for an existing signature", async () => {
+  it("shows signer, role and local GMT timestamp for an existing signature", async () => {
     mocks.getRestrictionById.mockResolvedValue(signed);
     renderPage();
 
     const block = await screen.findByTestId("signature-block");
     expect(block).toHaveTextContent("Olivia Originator");
     expect(block).toHaveTextContent("Originator");
-    expect(block).toHaveTextContent("2026-10-22 09:05:07 UTC");
+    // Local GMT line, timezone-dependent: only the DD-MM-YYYY HH:mm:ss GMT±h
+    // shape is asserted.
+    expect(block.textContent).toMatch(
+      /\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
+    expect(block.textContent).not.toContain("UTC");
     expect(
       screen.queryByText("Ikke underskrevet kladde"),
     ).not.toBeInTheDocument();
@@ -228,16 +417,74 @@ describe("RestrictionDetailPage", () => {
 
   it("shows the sign button for the originator of a draft", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).toBeInTheDocument();
   });
 
-  it("shows a temporary, disabled edit button next to sign for the originator", async () => {
+  it("shows an enabled edit button next to sign for the originator that navigates to the edit page", async () => {
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
-    expect(screen.getByRole("button", { name: /rediger/i })).toBeDisabled();
+    const editButton = screen.getByRole("button", { name: /rediger/i });
+    expect(editButton).toBeEnabled();
+
+    fireEvent.click(editButton);
+
+    expect(await screen.findByText("Rediger kladde side")).toBeInTheDocument();
+  });
+
+  it("shows both sign and edit buttons to the originator of a returned-for-changes restriction", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    renderPage();
+    await screen.findByTestId("restriction-id");
+
+    expect(signButton()).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /rediger/i })).toBeEnabled();
+  });
+
+  it("signs a returned-for-changes restriction back into the approval queue", async () => {
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    mocks.signRestriction.mockResolvedValue(signed);
+    renderPage();
+    await screen.findByTestId("restriction-id");
+
+    fireEvent.click(signButton()!);
+
+    expect(mocks.signRestriction).toHaveBeenCalledWith("restriction-1");
+    await waitFor(() =>
+      expect(screen.getByTestId("status-badge")).toHaveTextContent(
+        "Afventer godkendelse",
+      ),
+    );
+    expect(signButton()).not.toBeInTheDocument();
+  });
+
+  it("hides the sign button for a non-originator viewing a returned-for-changes restriction", async () => {
+    mocks.getCurrentUser.mockResolvedValue({
+      ...originator,
+      id: "someone-else",
+    });
+    mocks.getRestrictionById.mockResolvedValue({
+      ...draft,
+      status: "ReturnedForChanges",
+      reviewDescription: "Please add the affected track section.",
+    });
+    renderPage();
+    await screen.findByTestId("restriction-id");
+
+    expect(signButton()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /rediger/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("hides the sign button for a user who is not the originator", async () => {
@@ -246,7 +493,7 @@ describe("RestrictionDetailPage", () => {
       id: "someone-else",
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(signButton()).not.toBeInTheDocument();
   });
@@ -267,7 +514,7 @@ describe("RestrictionDetailPage", () => {
       }),
     );
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     fireEvent.click(signButton()!);
 
@@ -289,7 +536,9 @@ describe("RestrictionDetailPage", () => {
     );
     const block = screen.getByTestId("signature-block");
     expect(block).toHaveTextContent("Olivia Originator");
-    expect(block).toHaveTextContent("2026-10-22 09:05:07 UTC");
+    expect(block.textContent).toMatch(
+      /\d{2}-\d{2}-\d{4} \d{2}:\d{2}:\d{2} GMT[+-]\d/,
+    );
     expect(signButton()).not.toBeInTheDocument();
   });
 
@@ -299,7 +548,7 @@ describe("RestrictionDetailPage", () => {
       .mockResolvedValueOnce(draft)
       .mockResolvedValueOnce(signed);
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     fireEvent.click(signButton()!);
 
@@ -311,6 +560,146 @@ describe("RestrictionDetailPage", () => {
     expect(screen.getByTestId("signature-block")).toBeInTheDocument();
   });
 
+  describe("Duty Operations Manager approval", () => {
+    const manager = {
+      id: "manager-1",
+      name: "Dina Manager",
+      email: "manager@example.test",
+      roles: ["DutyOperationsManager"],
+    };
+    const pendingApproval: RestrictionDto = {
+      ...signed,
+      title: "Track maintenance",
+      reference: "REF-2026-025",
+      situationDescription: "Maintenance work near the station.",
+      cancellationDescription: "Remove the restriction when work is complete.",
+      status: "PendingDOMApproval",
+      history: [
+        {
+          action: "PendingDutyOperationsManagerApproval",
+          fromState: "Draft",
+          toState: "PendingDutyOperationsManagerApproval",
+          actorId: "user-1",
+          occurredAt: "2026-11-18T09:00:00Z",
+        },
+      ],
+    };
+    const pendingImplementation: RestrictionDto = {
+      ...pendingApproval,
+      status: "PendingControlRoomSupervisorApproval",
+      signatures: [
+        ...pendingApproval.signatures,
+        {
+          signeeId: "manager-1",
+          signeeRole: "DutyOperationsManager",
+          signedAt: "2026-11-18T10:00:00Z",
+        },
+      ],
+      history: [
+        ...(pendingApproval.history ?? []),
+        {
+          action: "Approved",
+          fromState: "PendingDutyOperationsManagerApproval",
+          toState: "Approved",
+          actorId: "manager-1",
+          occurredAt: "2026-11-18T10:00:00Z",
+        },
+        {
+          action: "PendingControlRoomSupervisorApproval",
+          fromState: "Approved",
+          toState: "PendingControlRoomSupervisorApproval",
+          actorId: "manager-1",
+          occurredAt: "2026-11-18T10:00:01Z",
+        },
+      ],
+    };
+    const approveButton = () =>
+      screen.queryByRole("button", {
+        name: /godkend og send til implementering/i,
+      });
+
+    beforeEach(() => {
+      mocks.getCurrentUser.mockResolvedValue(manager);
+      mocks.getRestrictionById.mockResolvedValue(pendingApproval);
+    });
+
+    it("presents the full restriction, originator signature and history", async () => {
+      renderPage();
+
+      expect(await screen.findByTestId("restriction-title")).toHaveTextContent(
+        "Track maintenance",
+      );
+      expect(
+        screen.getByText("Maintenance work near the station."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Remove the restriction when work is complete."),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("signature-block")).toHaveTextContent(
+        "Originator",
+      );
+      expect(screen.getByTestId("restriction-history-entry")).toHaveTextContent(
+        "Indsendt til godkendelse",
+      );
+    });
+
+    it("shows approval only to a non-originator duty operations manager", async () => {
+      const { unmount } = renderPage();
+      await screen.findByTestId("restriction-id");
+
+      expect(approveButton()).toBeInTheDocument();
+      unmount();
+
+      mocks.getCurrentUser.mockResolvedValue({
+        ...manager,
+        id: "operator-1",
+        roles: ["Operator"],
+      });
+      mocks.getRestrictionById.mockResolvedValue(pendingApproval);
+      renderPage();
+      await screen.findByTestId("restriction-id");
+
+      expect(approveButton()).not.toBeInTheDocument();
+    });
+
+    it("signs approval and moves the restriction to implementation approval", async () => {
+      mocks.approveRestriction.mockResolvedValue(pendingImplementation);
+      renderPage();
+      await screen.findByTestId("restriction-id");
+
+      fireEvent.click(approveButton()!);
+
+      expect(await screen.findByTestId("approve-success")).toHaveTextContent(
+        /afventer implementering/i,
+      );
+      expect(mocks.approveRestriction).toHaveBeenCalledWith("restriction-1");
+      expect(screen.getByTestId("status-badge")).toHaveTextContent(
+        "Afventer kontrolrumsgodkendelse",
+      );
+      expect(screen.getAllByTestId("signature-block")).toHaveLength(2);
+      expect(approveButton()).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("restriction-history-entry")).toHaveLength(
+        3,
+      );
+    });
+
+    it("shows server authorization failures without changing pending state", async () => {
+      mocks.approveRestriction.mockRejectedValue(apiError(403));
+      renderPage();
+      await screen.findByTestId("restriction-id");
+
+      fireEvent.click(approveButton()!);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /kun en duty operations manager/i,
+      );
+      expect(screen.getByTestId("status-badge")).toHaveTextContent(
+        "Afventer DOM-godkendelse",
+      );
+      expect(approveButton()).toBeEnabled();
+    });
+  });
+
   it.each([
     [400, /ikke komplet/i],
     [403, /kun restriktionens originator/i],
@@ -320,7 +709,7 @@ describe("RestrictionDetailPage", () => {
     async (status, message) => {
       mocks.signRestriction.mockRejectedValue(apiError(status));
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(signButton()!);
 
@@ -351,7 +740,7 @@ describe("RestrictionDetailPage", () => {
       endDate: null,
     });
     renderPage();
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.getByTestId("end-local")).toHaveTextContent("–");
     expect(screen.queryByTestId("end-utc")).not.toBeInTheDocument();
@@ -362,7 +751,7 @@ describe("RestrictionDetailPage", () => {
       pathname: "/restrictions/restriction-1",
       state: { notification: "Driftsrestriktion oprettet som kladde." },
     });
-    await screen.findByText("restriction-1");
+    await screen.findByTestId("restriction-id");
 
     expect(screen.getByTestId("navigation-notification")).toHaveTextContent(
       "Driftsrestriktion oprettet som kladde.",
@@ -395,7 +784,7 @@ describe("RestrictionDetailPage", () => {
 
     it("shows the sign-for-implementation button to a control room supervisor", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(signForImplementationButton()).toBeEnabled();
       expect(screen.getByTestId("status-badge")).toHaveTextContent(
@@ -409,7 +798,7 @@ describe("RestrictionDetailPage", () => {
         roles: ["Operator"],
       });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(signForImplementationButton()).not.toBeInTheDocument();
     });
@@ -430,7 +819,7 @@ describe("RestrictionDetailPage", () => {
         }),
       );
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.click(signForImplementationButton()!);
 
@@ -473,7 +862,7 @@ describe("RestrictionDetailPage", () => {
       async (status, message) => {
         mocks.signForImplementation.mockRejectedValue(apiError(status));
         renderPage();
-        await screen.findByText("restriction-1");
+        await screen.findByTestId("restriction-id");
 
         fireEvent.click(signForImplementationButton()!);
 
@@ -512,7 +901,7 @@ describe("RestrictionDetailPage", () => {
 
     it("shows the request-changes form to a DOM for a pending restriction", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(commentField()).toBeInTheDocument();
       expect(requestButton()).toBeEnabled();
@@ -521,7 +910,7 @@ describe("RestrictionDetailPage", () => {
     it("hides the form from the originator", async () => {
       mocks.getCurrentUser.mockResolvedValue(originator);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
@@ -529,7 +918,7 @@ describe("RestrictionDetailPage", () => {
     it("hides the form from a user whose role is not DOM", async () => {
       mocks.getCurrentUser.mockResolvedValue({ ...dom, roles: ["Operator"] });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
@@ -540,14 +929,14 @@ describe("RestrictionDetailPage", () => {
         status: "Approved",
       });
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       expect(requestButton()).not.toBeInTheDocument();
     });
 
     it("requires a comment before sending", async () => {
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.change(commentField(), { target: { value: "   " } });
       fireEvent.click(requestButton()!);
@@ -562,7 +951,7 @@ describe("RestrictionDetailPage", () => {
     it("sends the comment, shows success and the returned status", async () => {
       mocks.requestChanges.mockResolvedValue(returned);
       renderPage();
-      await screen.findByText("restriction-1");
+      await screen.findByTestId("restriction-id");
 
       fireEvent.change(commentField(), {
         target: { value: "Add the affected track section." },
@@ -591,7 +980,7 @@ describe("RestrictionDetailPage", () => {
       async (status, message) => {
         mocks.requestChanges.mockRejectedValue(apiError(status));
         renderPage();
-        await screen.findByText("restriction-1");
+        await screen.findByTestId("restriction-id");
 
         fireEvent.change(commentField(), { target: { value: "Fix it" } });
         fireEvent.click(requestButton()!);

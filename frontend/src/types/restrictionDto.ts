@@ -11,6 +11,7 @@ export type RestrictionStatus =
   | "Archived"
   | "Cancelled"
   | "Closing"
+  | "CancellationApproved"
   | "OutOfForce"
   | "AwaitingOperatorSignatures"
   | "AwaitingOperatorSignOut"
@@ -21,6 +22,7 @@ export type DeviceClass = "Phone" | "Tablet" | "Desktop" | "Unknown";
 
 export interface SignatureDto {
   signeeId: string;
+  restrictionVersion?: number;
   // Optional: the backend may only return the id. The UI falls back to the id.
   signeeName?: string;
   signeeRole: string;
@@ -32,6 +34,15 @@ export interface SignatureDto {
 export interface SigningAttemptStatusDto {
   status: "Signed" | "NotSigned";
   signature?: SignatureDto;
+}
+
+export interface RestrictionHistoryEntry {
+  action: string;
+  fromState: string | null;
+  toState: string;
+  actorId: string;
+  actorName?: string | null;
+  occurredAt: string;
 }
 
 export interface RestrictionDto {
@@ -47,4 +58,23 @@ export interface RestrictionDto {
   situationDescription?: string;
   cancellationDescription?: string;
   signatures: SignatureDto[];
+  history?: RestrictionHistoryEntry[];
+}
+
+export interface SignatureStatusDto {
+  requiresSignatureId: string;
+  signeeId: string;
+  signeeName: string;
+  signeeRole: string;
+  status: string;
+}
+
+export interface CancellationAwarenessStatusDto {
+  signerId: string;
+  signerName: string;
+  status: "Pending" | "Confirmed" | "Unobtainable" | "NotTracked";
+  reason: string | null;
+  recordedByUserId: string | null;
+  recordedByName: string | null;
+  recordedAt: string | null;
 }
