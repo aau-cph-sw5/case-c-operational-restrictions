@@ -1,4 +1,4 @@
-# ADR 0009. Drive authorization from roles and permissions stored in the database
+# ADR 0011. Drive authorization from roles and permissions stored in the database
 
 **Status.** Accepted
 **Date.** 2026-11-08

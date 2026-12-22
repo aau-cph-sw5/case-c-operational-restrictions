@@ -1,4 +1,4 @@
-# ADR 0008. Use in-app notifications and Web Push, with email as a fallback
+# ADR 0010. Use in-app notifications and Web Push, with email as a fallback
 
 **Status.** Proposed
 **Date.** 2026-10-15
