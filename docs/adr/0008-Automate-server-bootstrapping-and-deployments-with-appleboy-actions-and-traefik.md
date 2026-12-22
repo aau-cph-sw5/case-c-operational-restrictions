@@ -1,4 +1,4 @@
-# ADR 0007. Automate server bootstrapping and deployments with Appleboy actions and Traefik
+# ADR 0008. Automate server bootstrapping and deployments with Appleboy actions and Traefik
 
 **Status.** Proposed 
 **Date.** 2026-09-29  

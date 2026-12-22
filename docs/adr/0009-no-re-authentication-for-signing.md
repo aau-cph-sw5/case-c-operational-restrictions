@@ -1,4 +1,4 @@
-# ADR 0008. Do not require re-authentication when signing
+# ADR 0009. Do not require re-authentication when signing
 
 **Status.** Accepted
 **Date.** 2026-10-11
